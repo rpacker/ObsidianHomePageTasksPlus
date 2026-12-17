@@ -88,7 +88,7 @@ check("no completions means no streak", buildStats([task("- [ ] x")], DEFAULT_SE
 // --------------------------------------------------------------- tickets
 const mkTicket = (key: string, over: Partial<Ticket> = {}): Ticket => ({
   key, title: key, notePath: `Tickets/${key}.md`, folderPath: null,
-  status: null, priority: null, date: null, tags: [], tasks: [], mtime: 0, ...over,
+  status: null, priority: null, date: null, tags: [], tasks: [], mtime: 0, backlog: false, waiting: null, titled: false, ...over,
 });
 
 const ordered = sortTickets([

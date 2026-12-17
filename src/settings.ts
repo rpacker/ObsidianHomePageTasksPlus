@@ -117,6 +117,13 @@ export interface HomePageSettings {
 	summaryHeading: string;
 	/** Extra instructions appended to the summary prompt. */
 	summaryExtraInstructions: string;
+
+	/** Folder the weekly review notes are written to. */
+	reviewFolder: string;
+	/** How many days back the weekly review covers. */
+	reviewDays: number;
+	/** Absolute paths of git repositories whose commits the review lists. */
+	reviewRepoPaths: string[];
 }
 
 export const DEFAULT_SETTINGS: HomePageSettings = {
@@ -157,6 +164,10 @@ export const DEFAULT_SETTINGS: HomePageSettings = {
 	claudeTimeoutSeconds: 180,
 	summaryHeading: "## Daily Summary",
 	summaryExtraInstructions: "",
+
+	reviewFolder: "Weekly Reviews",
+	reviewDays: 7,
+	reviewRepoPaths: [],
 };
 
 /** Parse a comma or newline separated folder list into clean paths. */
@@ -166,6 +177,17 @@ export function parseFolderList(raw: string): string[] {
 		.map((s) => s.trim())
 		.filter((s) => s.length > 0)
 		.map((s) => normalizePath(s));
+}
+
+/**
+ * Parse a list of repository paths, one per line.
+ * These are paths on disk, not in the vault, so a leading `/` is kept.
+ */
+export function parsePathList(raw: string): string[] {
+	return raw
+		.split("\n")
+		.map((s) => s.trim())
+		.filter((s) => s.length > 0);
 }
 
 /**
@@ -211,6 +233,19 @@ export function mergeSettings(stored: unknown): HomePageSettings {
 		typeof data.byDateShowCompleted === "boolean"
 			? data.byDateShowCompleted
 			: !merged.hideCompleted;
+
+	merged.reviewRepoPaths = Array.isArray(data.reviewRepoPaths)
+		? data.reviewRepoPaths.filter(
+				(p): p is string => typeof p === "string" && p.trim() !== "",
+			)
+		: [];
+	merged.reviewDays =
+		typeof data.reviewDays === "number" && data.reviewDays >= 1
+			? Math.round(data.reviewDays)
+			: DEFAULT_SETTINGS.reviewDays;
+	if (typeof merged.reviewFolder !== "string") {
+		merged.reviewFolder = DEFAULT_SETTINGS.reviewFolder;
+	}
 	return merged;
 }
 
@@ -232,6 +267,7 @@ export class HomePageSettingTab extends PluginSettingTab {
 		this.renderTickets(containerEl);
 		this.renderDailyNotes(containerEl);
 		this.renderAI(containerEl);
+		this.renderReview(containerEl);
 	}
 
 	/** Persist and refresh any open home page view. */
@@ -829,6 +865,56 @@ export class HomePageSettingTab extends PluginSettingTab {
 					b.setDisabled(false).setButtonText("Run test");
 					new Notice(result.message, result.ok ? 5000 : 12000);
 				}),
+			);
+	}
+
+	private renderReview(root: HTMLElement): void {
+		new Setting(root).setName("Weekly review").setHeading();
+		root.createEl("p", {
+			cls: "hptp-settings-hint",
+			text: "The Weekly review button writes a note listing recent commits, the tasks you completed and the tickets still open. Commits are read with git log; nothing is written to a repository. With the AI summary on, Claude adds a short paragraph at the top.",
+		});
+
+		new Setting(root)
+			.setName("Review folder")
+			.setDesc("Each review is saved here as 'Weekly review YYYY-MM-DD'.")
+			.addText((t) =>
+				t
+					.setPlaceholder("Weekly Reviews")
+					.setValue(this.plugin.settings.reviewFolder)
+					.onChange(async (v) => {
+						this.plugin.settings.reviewFolder = v.trim();
+						await this.save(false);
+					}),
+			);
+
+		new Setting(root)
+			.setName("Days covered")
+			.setDesc("How far back the review looks, counting back from today.")
+			.addSlider((s) =>
+				s
+					.setLimits(1, 31, 1)
+					.setValue(this.plugin.settings.reviewDays)
+					.setDynamicTooltip()
+					.onChange(async (v) => {
+						this.plugin.settings.reviewDays = v;
+						await this.save(false);
+					}),
+			);
+
+		new Setting(root)
+			.setName("Code repositories")
+			.setDesc(
+				"Folders on this computer whose commits are listed, one full path per line. Leave empty to skip the code section.",
+			)
+			.addTextArea((t) =>
+				t
+					.setPlaceholder("/home/you/code/project")
+					.setValue(this.plugin.settings.reviewRepoPaths.join("\n"))
+					.onChange(async (v) => {
+						this.plugin.settings.reviewRepoPaths = parsePathList(v);
+						await this.save(false);
+					}),
 			);
 	}
 }

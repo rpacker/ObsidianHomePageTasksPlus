@@ -22,7 +22,12 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "hptp-tests-"));
 
 const suites = process.argv.slice(2);
 if (suites.length === 0) {
-	suites.push("format.test.ts", "data.test.ts", "groups.test.ts");
+	suites.push(
+		"format.test.ts",
+		"data.test.ts",
+		"groups.test.ts",
+		"review.test.ts",
+	);
 }
 
 let failed = 0;

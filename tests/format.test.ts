@@ -1,6 +1,6 @@
-import { parseTaskLine, serialiseTask, buildTaskLine, displayText, ticketFromTask } from "../src/taskFormat";
+import { parseTaskLine, serialiseTask, buildTaskLine, displayText, ticketFromTask, extractLinks, stripTrailingLinks, splitTrailingLinks, urlLinkMarkup } from "../src/taskFormat";
 import { parseEntry, parseDateToken } from "../src/quickParse";
-import { insertUnderHeading, isWithin, isExcludedBy } from "../src/taskStore";
+import { insertUnderHeading, isWithin, isExcludedBy, applyEdit } from "../src/taskStore";
 import { replaceSection } from "../src/dailyNotes";
 import { bucketFor, relativeLabel, daysBetween, startOfWeek } from "../src/dates";
 
@@ -208,6 +208,43 @@ check("trailing break survives a tick", serialiseTask({ ...br, status: "done", d
 check("checkbox gap captured", parseTaskLine("- [x]   text", "f.md", 0)!.boxGap, "   ");
 
 // ------------------------------------------------------------------ report
+// ------------------------------------------------------------------ links
+check("links: wiki", extractLinks("Fix it [[Notes/Spec#API|spec]]"), [
+  { kind: "note", target: "Notes/Spec#API", label: "spec" },
+]);
+check("links: wiki label from path", extractLinks("x [[Notes/Spec.md#API]]")[0].label, "Spec");
+check("links: md url", extractLinks("x [jira](https://jira.example.com/browse/T3F-1)"), [
+  { kind: "url", target: "https://jira.example.com/browse/T3F-1", label: "jira" },
+]);
+check("links: md note", extractLinks("x [s](Notes/My%20Spec.md)"), [
+  { kind: "note", target: "Notes/My Spec.md", label: "s" },
+]);
+check("links: bare url, trailing dot dropped", extractLinks("see https://www.example.com/a."), [
+  { kind: "url", target: "https://www.example.com/a", label: "example.com" },
+]);
+check("links: reading order", extractLinks("https://a.com [[B]] [c](https://c.com)").map((l) => l.label), ["a.com", "B", "c"]);
+check("links: none", extractLinks("Plain task #tag"), []);
+check("strip trailing links", stripTrailingLinks("Fix bug [[T3F-340]] [jira.com](https://jira.com/x)"), "Fix bug");
+check("strip keeps mid-sentence link", stripTrailingLinks("Read [[Book]] tonight"), "Read [[Book]] tonight");
+check("strip keeps link-only task", stripTrailingLinks("[[Book]]"), "[[Book]]");
+check("split trailing links", splitTrailingLinks("Fix bug [[A]] [b](https://b.com)"), { text: "Fix bug", links: "[[A]] [b](https://b.com)" });
+check("split no links", splitTrailingLinks("Fix bug"), { text: "Fix bug", links: "" });
+check("split link-only task", splitTrailingLinks("[[A]]"), { text: "[[A]]", links: "" });
+
+// ------------------------------------------------------------------ edits
+const base = parseTaskLine("- [ ] Old text #tag 🔼 📅 2026-11-06 ➕ 2026-11-01 ^ref1", "f.md", 0)!;
+const edit = { description: " New text #tag [[Spec]] ", status: "todo" as const, priority: "high" as const, due: null, scheduled: "2026-11-07", start: "2026-11-05", recurrence: "every week" };
+check("edit all fields", serialiseTask(applyEdit(base, edit, "2026-11-04")),
+  "- [ ] New text #tag [[Spec]] ⏫ 🔁 every week 🛫 2026-11-05 ⏳ 2026-11-07 ➕ 2026-11-01 ^ref1");
+check("edit to done stamps today", applyEdit(base, { ...edit, status: "done" }, "2026-11-04").done, "2026-11-04");
+const doneTask = parseTaskLine("- [x] Was done ✅ 2026-10-01", "f.md", 0)!;
+check("edit keeps existing done date", applyEdit(doneTask, { ...edit, status: "done" }, "2026-11-04").done, "2026-10-01");
+check("edit to todo clears done", applyEdit(doneTask, edit, "2026-11-04").done, null);
+check("edit to cancelled stamps", applyEdit(base, { ...edit, status: "cancelled" }, "2026-11-04").cancelled, "2026-11-04");
+
+check("url markup", urlLinkMarkup("https://www.jira.com/a b(1)"), "[jira.com](https://www.jira.com/a%20b%281%29)");
+check("link survives round trip", serialiseTask(parseTaskLine("- [ ] Do it [jira.com](https://jira.com/x) ⏫", "f.md", 0)!), "- [ ] Do it [jira.com](https://jira.com/x) ⏫");
+
 console.log(`\n  ${pass} passed, ${failures.length} failed\n`);
 for (const f of failures) console.log(`  FAIL ${f}\n`);
 process.exit(failures.length === 0 ? 0 : 1);

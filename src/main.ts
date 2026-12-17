@@ -17,6 +17,7 @@ import {
 import { ClaudeService } from "./claude";
 import { DailyNotesService } from "./dailyNotes";
 import { todayISO } from "./dates";
+import { collectRepoActivity, expandHome, obsidianGitRunner } from "./git";
 import { renameGroupFolder } from "./groups";
 import { buildHomeData, type HomeData } from "./homeData";
 import { AddTaskModal } from "./modals/addTask";
@@ -31,6 +32,13 @@ import {
 import { buildFallbackSummary, buildPrompt } from "./summary";
 import { TaskStore } from "./taskStore";
 import { TicketStore } from "./ticketStore";
+import {
+	buildReviewData,
+	buildReviewNote,
+	buildReviewPrompt,
+	reviewHeadline,
+	reviewWindow,
+} from "./weeklyReview";
 import { HOME_VIEW_TYPE, HomeView } from "./view";
 import type { Priority, Ticket } from "./types";
 
@@ -41,6 +49,9 @@ export default class HomePagePlugin extends Plugin {
 	tickets!: TicketStore;
 	dailyNotes!: DailyNotesService;
 	claude!: ClaudeService;
+
+	/** True while a weekly review is being built, so a second click waits. */
+	private reviewRunning = false;
 
 	/** Debounced so a burst of vault events causes one rescan. */
 	private scheduleRefresh = debounce(
@@ -179,6 +190,12 @@ export default class HomePagePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "weekly-review",
+			name: "Write the weekly review",
+			callback: () => void this.writeWeeklyReview(),
+		});
+
+		this.addCommand({
 			id: "new-ticket",
 			name: "New ticket",
 			callback: () => void this.promptNewTicket(),
@@ -313,6 +330,98 @@ export default class HomePagePlugin extends Plugin {
 		this.refreshViews();
 	}
 
+	/**
+	 * Write the weekly review note and open it in a new tab: commits from the
+	 * configured repositories, tasks completed, and tickets still open.
+	 * Claude adds a summary paragraph when AI is on; the rest never needs it.
+	 */
+	async writeWeeklyReview(): Promise<void> {
+		if (this.reviewRunning) return;
+		this.reviewRunning = true;
+
+		const notice = new Notice("Building the weekly review…", 0);
+		try {
+			this.tasks.invalidate();
+			const tasks = await this.tasks.all();
+			const tickets = this.tickets.all(tasks);
+			const today = todayISO();
+			const days = this.settings.reviewDays;
+
+			const run = obsidianGitRunner();
+			const { from } = reviewWindow(today, days);
+			const repos = await Promise.all(
+				this.settings.reviewRepoPaths.map((path) =>
+					collectRepoActivity(run, expandHome(path), from),
+				),
+			);
+
+			const data = buildReviewData({
+				today,
+				days,
+				tasks,
+				tickets,
+				repos,
+				inboxPath: this.tasks.inboxPath(),
+				dailyFolder: this.settings.dailyNoteFolder,
+			});
+
+			let summary: string | null = null;
+			if (this.settings.aiEnabled) {
+				notice.setMessage("Asking Claude to summarise the week…");
+				try {
+					summary = await this.claude.summarise(buildReviewPrompt(data));
+				} catch (err) {
+					new Notice(
+						`Claude could not summarise the week, so the review was written without that paragraph. ${describe(err)}`,
+						15000,
+					);
+				}
+			}
+
+			const file = await this.saveReviewNote(
+				today,
+				buildReviewNote(data, summary),
+			);
+			await this.app.workspace.getLeaf("tab").openFile(file);
+			new Notice(`Weekly update written: ${reviewHeadline(data)}.`);
+		} catch (err) {
+			new Notice(
+				`Could not write the weekly review: ${describe(err)}`,
+				10000,
+			);
+		} finally {
+			notice.hide();
+			this.reviewRunning = false;
+		}
+	}
+
+	/** Create or overwrite today's review note. */
+	private async saveReviewNote(today: string, content: string): Promise<TFile> {
+		const folder = normalizePath(
+			this.settings.reviewFolder.trim() || DEFAULT_SETTINGS.reviewFolder,
+		);
+		const path = normalizePath(`${folder}/Weekly review ${today}.md`);
+
+		let soFar = "";
+		for (const part of folder.split("/").filter(Boolean)) {
+			soFar = soFar ? `${soFar}/${part}` : part;
+			if (!(this.app.vault.getAbstractFileByPath(soFar) instanceof TFolder)) {
+				try {
+					await this.app.vault.createFolder(soFar);
+				} catch {
+					// Already there.
+				}
+			}
+		}
+
+		const existing = this.app.vault.getAbstractFileByPath(path);
+		if (existing instanceof TFile) {
+			await this.app.vault.modify(existing, content);
+			return existing;
+		}
+		return this.app.vault.create(path, content);
+	}
+
 	/** Ask for a ticket key, then create the note. */
 	async promptNewTicket(): Promise<void> {
 		new TextPromptModal(
@@ -347,6 +456,36 @@ export default class HomePagePlugin extends Plugin {
 				this.refreshViews();
 			},
 		).open();
+	}
+
+	/**
+	 * Move a ticket into or out of the backlog by writing `backlog: true` or
+	 * `backlog: false` to its note's frontmatter. Nothing else is touched.
+	 */
+	async setTicketBacklog(ticket: Ticket, parked: boolean): Promise<void> {
+		const file = this.app.vault.getAbstractFileByPath(ticket.notePath);
+		if (!(file instanceof TFile)) {
+			new Notice(`Could not find ${ticket.notePath}.`);
+			return;
+		}
+
+		try {
+			await this.app.fileManager.processFrontMatter(
+				file,
+				(fm: Record<string, unknown>) => {
+					fm.backlog = parked;
+				},
+			);
+			new Notice(
+				parked
+					? `${ticket.key} moved to the backlog.`
+					: `${ticket.key} is out of the backlog.`,
+			);
+		} catch (err) {
+			new Notice(`Could not update ${ticket.key}: ${describe(err)}`, 10000);
+		}
+		// The frontmatter is re-read a moment after the write; the metadata
+		// watcher below redraws the page once it has been.
 	}
 
 	/** Reveal the ticket folder in the file explorer. */
@@ -397,6 +536,14 @@ export default class HomePagePlugin extends Plugin {
 				if (file instanceof TFile && relevant(file.path)) {
 					this.scheduleRefresh();
 				}
+			}),
+		);
+
+		// Ticket status and backlog come from frontmatter, which Obsidian
+		// parses slightly after the file itself changes.
+		this.registerEvent(
+			this.app.metadataCache.on("changed", (file) => {
+				if (this.tickets.isTicketPath(file.path)) this.scheduleRefresh();
 			}),
 		);
 

@@ -75,11 +75,20 @@ export interface Ticket {
 	key: string;
 	/** Display title (frontmatter title, first H1, or the key). */
 	title: string;
+	/** True when the title was written in frontmatter, not found in a heading. */
+	titled: boolean;
 	/** Vault path of the ticket's primary note. */
 	notePath: string;
 	/** Folder path when the ticket is a directory, else null. */
 	folderPath: string | null;
 	status: string | null;
+	/** Parked on purpose: `backlog: true`, or a status such as `parked`. */
+	backlog: boolean;
+	/**
+	 * Why the ticket is blocked or waiting on someone: a `blocked:` or
+	 * `waiting:` frontmatter line, or a status that says so. Null otherwise.
+	 */
+	waiting: string | null;
 	priority: Priority | null;
 	/** ISO date pulled from frontmatter or a `Date:` line. */
 	date: string | null;

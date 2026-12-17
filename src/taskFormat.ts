@@ -290,6 +290,124 @@ export function buildTaskLine(fields: {
 	return serialiseTask(task);
 }
 
+/** A link found in a task's text: a note in the vault or a web address. */
+export interface TaskLink {
+	kind: "note" | "url";
+	/** Link text for a note (may carry `#heading`), or the full URL. */
+	target: string;
+	/** Short label for the chip. */
+	label: string;
+}
+
+const WIKI_LINK_RE = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+const MD_LINK_RE = /\[([^\]]*)\]\(([^)\s]+)\)/g;
+const BARE_URL_RE = /(^|\s)(https?:\/\/[^\s<>]+)/g;
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+/** Trailing link of any kind, with the whitespace in front of it. */
+const TRAILING_LINK_RE =
+	/\s*(?:\[\[[^\]]+\]\]|\[[^\]]*\]\([^)\s]+\)|https?:\/\/[^\s<>]+)\s*$/;
+
+function hostOf(url: string): string {
+	try {
+		return new URL(url).hostname.replace(/^www\./, "") || url;
+	} catch {
+		return url;
+	}
+}
+
+/** The display name of a note link: last path segment, no heading or `.md`. */
+export function noteLabel(target: string): string {
+	const path = target.split("#")[0] || target;
+	const name = path.split("/").pop() ?? path;
+	return name.replace(/\.md$/i, "") || target;
+}
+
+/** Every note link and web link in a task's text, in reading order. */
+export function extractLinks(description: string): TaskLink[] {
+	const found: { index: number; link: TaskLink }[] = [];
+	let m: RegExpExecArray | null;
+
+	WIKI_LINK_RE.lastIndex = 0;
+	while ((m = WIKI_LINK_RE.exec(description)) !== null) {
+		const target = m[1].trim();
+		found.push({
+			index: m.index,
+			link: { kind: "note", target, label: m[2]?.trim() || noteLabel(target) },
+		});
+	}
+
+	MD_LINK_RE.lastIndex = 0;
+	while ((m = MD_LINK_RE.exec(description)) !== null) {
+		// Skip the `[...]` that is really the inside of a `[[wiki link]]`.
+		if (description.charAt(m.index - 1) === "[") continue;
+		const raw = m[2];
+		if (URL_SCHEME_RE.test(raw)) {
+			found.push({
+				index: m.index,
+				link: { kind: "url", target: raw, label: m[1].trim() || hostOf(raw) },
+			});
+		} else {
+			let target = raw;
+			try {
+				target = decodeURI(raw);
+			} catch {
+				// Leave malformed escapes as they are.
+			}
+			found.push({
+				index: m.index,
+				link: { kind: "note", target, label: m[1].trim() || noteLabel(target) },
+			});
+		}
+	}
+
+	BARE_URL_RE.lastIndex = 0;
+	while ((m = BARE_URL_RE.exec(description)) !== null) {
+		// Sentence punctuation after a pasted URL is not part of it.
+		const url = m[2].replace(/[.,;:!?]+$/, "");
+		found.push({
+			index: m.index + m[1].length,
+			link: { kind: "url", target: url, label: hostOf(url) },
+		});
+	}
+
+	return found.sort((a, b) => a.index - b.index).map((f) => f.link);
+}
+
+/**
+ * Drop links from the end of a task's text, where the add-task dialog puts
+ * them. Links in the middle of a sentence are left alone, and a task that is
+ * nothing but links keeps its text.
+ */
+export function stripTrailingLinks(description: string): string {
+	return splitTrailingLinks(description).text;
+}
+
+/**
+ * Split a task's text into the text proper and the run of links at its end.
+ * A task that is nothing but links is all text, with no links split off.
+ */
+export function splitTrailingLinks(description: string): {
+	text: string;
+	links: string;
+} {
+	let text = description;
+	while (TRAILING_LINK_RE.test(text)) {
+		text = text.replace(TRAILING_LINK_RE, "");
+	}
+	if (!text.trim()) return { text: description, links: "" };
+	return { text, links: description.slice(text.length).trim() };
+}
+
+/** Markdown for a web link the add-task dialog appends to a task. */
+export function urlLinkMarkup(url: string): string {
+	const safe = url
+		.replace(/ /g, "%20")
+		.replace(/\(/g, "%28")
+		.replace(/\)/g, "%29");
+	return `[${hostOf(safe)}](${safe})`;
+}
+
 /** Strip tags and wiki/markdown link syntax for compact display. */
 export function displayText(description: string): string {
 	return description

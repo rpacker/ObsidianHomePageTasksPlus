@@ -62,7 +62,7 @@
   ],
   "upcomingDays": 7,
   "hideCompleted": true,
-  "byDateSort": "date-asc",
+  "byDateSort": "date-desc",
   "byDateShowCompleted": true,
   "maxPerGroup": 25,
   "openOnStartup": true,
@@ -72,5 +72,10 @@
   "claudeModel": "",
   "claudeTimeoutSeconds": 180,
   "summaryHeading": "## Daily Summary",
-  "summaryExtraInstructions": ""
+  "summaryExtraInstructions": "",
+  "reviewFolder": "Weekly Reviews",
+  "reviewDays": 7,
+  "reviewRepoPaths": [
+    "/home/robert/code/CurareRMS"
+  ]
 }

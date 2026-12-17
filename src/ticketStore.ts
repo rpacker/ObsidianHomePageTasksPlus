@@ -36,6 +36,69 @@ const PRIORITY_WORDS: Record<string, Priority> = {
 	p4: "lowest",
 };
 
+/** Status words that mean a ticket is parked rather than being worked on. */
+export const BACKLOG_WORDS =
+	/\b(backlog|back[- ]?burner|on[- ]hold|parked|deferred|shelved)\b/i;
+
+/** Frontmatter lines that say a ticket is blocked or waiting on someone. */
+const WAITING_KEYS = [
+	"blocked",
+	"blocker",
+	"blocked_by",
+	"blocked-by",
+	"waiting",
+	"waiting_on",
+	"waiting-on",
+];
+
+/** Status text that means "blocked or waiting on someone". */
+export const WAITING_WORDS = /\b(blocked|blocker|waiting|awaiting|stuck)\b/i;
+
+/**
+ * Why a ticket is blocked or waiting, or null when it is not.
+ *
+ * `blocked: no VPN access` and `waiting_on: Jerry` give the reason in their
+ * own words. `blocked: true` falls back on the status, and may give an empty
+ * string. Without either line, a status such as `waiting on hand-off` counts.
+ * `blocked: false` switches it off whatever the status says.
+ */
+export function waitingReason(
+	fm: Record<string, unknown>,
+	status: string | null,
+): string | null {
+	for (const key of WAITING_KEYS) {
+		const value = fm[key];
+		if (value === undefined || value === null) continue;
+		const text = String(value).trim();
+		if (value === false || /^(false|no|off|0)$/i.test(text)) return null;
+		if (value === true || /^(true|yes|on|1)$/i.test(text)) return status ?? "";
+		if (!text) continue;
+		if (/by$/.test(key)) return `Blocked by ${text}`;
+		if (key.startsWith("waiting") && !/^(waiting|awaiting)\b/i.test(text)) {
+			return `Waiting on ${text.replace(/^(on|for)\s+/i, "")}`;
+		}
+		return text;
+	}
+	return status !== null && WAITING_WORDS.test(status) ? status : null;
+}
+
+/**
+ * True when a ticket is in the backlog: `backlog: true` in its frontmatter,
+ * or a status such as `backlog`, `parked` or `on hold`. An explicit
+ * `backlog: false` wins over the status, so the home page's button can always
+ * take a ticket back out.
+ */
+export function isBacklog(flag: unknown, status: string | null): boolean {
+	if (flag === true) return true;
+	if (flag === false) return false;
+	if (typeof flag === "string") {
+		const word = flag.trim().toLowerCase();
+		if (word === "true" || word === "yes") return true;
+		if (word === "false" || word === "no") return false;
+	}
+	return status !== null && BACKLOG_WORDS.test(status);
+}
+
 export class TicketStore {
 	constructor(
 		private app: App,
@@ -131,17 +194,21 @@ export class TicketStore {
 			.map((t) => t.tag.replace(/^#/, ""))
 			.concat(toStringArray(fm.tags));
 
+		const written = firstString(fm, ["title"])?.trim() || null;
 		const title =
-			firstString(fm, ["title"]) ??
+			written ??
 			cache?.headings?.find((h) => h.level === 1)?.heading ??
 			key;
 
 		return {
 			key,
 			title: title.trim() || key,
+			titled: written !== null,
 			notePath: file.path,
 			folderPath,
 			status: status?.trim() || null,
+			backlog: isBacklog(fm.backlog, status?.trim() || null),
+			waiting: waitingReason(fm, status?.trim() || null),
 			priority,
 			date: date ?? null,
 			tags: [...new Set(tags)],

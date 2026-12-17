@@ -7,13 +7,18 @@ import { relativeLabel } from "../dates";
 import { PRIORITY_EMOJI, PRIORITY_LABEL } from "../taskFormat";
 import { isClosed } from "../homeData";
 import type { SectionContext } from "./context";
+import { BACKLOG_WORDS } from "../ticketStore";
 import type { Ticket } from "../types";
 
 export function renderTickets(parent: HTMLElement, ctx: SectionContext): void {
 	const tickets = ctx.data.tickets;
-	const withOpen = tickets.filter((t) =>
-		t.tasks.some((task) => !isClosed(task)),
-	);
+	const hasOpen = (t: Ticket): boolean =>
+		t.tasks.some((task) => !isClosed(task));
+
+	// Three piles: being worked on, nothing left to do, and parked on purpose.
+	const withOpen = tickets.filter((t) => !t.backlog && hasOpen(t));
+	const quiet = tickets.filter((t) => !t.backlog && !hasOpen(t));
+	const parked = tickets.filter((t) => t.backlog);
 
 	const card = renderCard(parent, ctx, {
 		title: "Active tickets",
@@ -45,31 +50,43 @@ export function renderTickets(parent: HTMLElement, ctx: SectionContext): void {
 	}
 
 	const list = card.body.createDiv({ cls: "hptp-ticket-grid" });
-
-	// Tickets with open work first; the rest are available behind a toggle.
-	const quiet = tickets.filter(
-		(t) => !t.tasks.some((task) => !isClosed(task)),
-	);
-
 	for (const ticket of withOpen) renderTicketCard(list, ctx, ticket);
 
-	if (quiet.length === 0) return;
+	// The other two piles are each available behind a toggle.
+	renderHiddenGroup(card.body, list, ctx, {
+		key: "group:tickets:quiet",
+		tickets: quiet,
+		show: `Show ${quiet.length} ticket${quiet.length === 1 ? "" : "s"} with no open tasks`,
+		hide: "Hide tickets with no open tasks",
+	});
+	renderHiddenGroup(card.body, list, ctx, {
+		key: "group:tickets:backlog",
+		tickets: parked,
+		show: `Show ${parked.length} in the backlog`,
+		hide: "Hide the backlog",
+	});
+}
 
-	const key = "group:tickets:quiet";
-	const expanded = ctx.isExpanded(key);
+/** A pile of tickets that stays out of the way until its toggle is pressed. */
+function renderHiddenGroup(
+	body: HTMLElement,
+	list: HTMLElement,
+	ctx: SectionContext,
+	group: { key: string; tickets: Ticket[]; show: string; hide: string },
+): void {
+	if (group.tickets.length === 0) return;
 
+	const expanded = ctx.isExpanded(group.key);
 	if (expanded) {
-		for (const ticket of quiet) renderTicketCard(list, ctx, ticket);
+		for (const ticket of group.tickets) renderTicketCard(list, ctx, ticket);
 	}
 
-	const more = card.body.createEl("button", {
+	const more = body.createEl("button", {
 		cls: "hptp-show-more",
-		text: expanded
-			? "Hide tickets with no open tasks"
-			: `Show ${quiet.length} ticket${quiet.length === 1 ? "" : "s"} with no open tasks`,
+		text: expanded ? group.hide : group.show,
 	});
 	more.addEventListener("click", () => {
-		ctx.setExpanded(key, !expanded);
+		ctx.setExpanded(group.key, !expanded);
 		ctx.redraw();
 	});
 }
@@ -84,6 +101,7 @@ function renderTicketCard(
 
 	const el = parent.createDiv({ cls: "hptp-ticket" });
 	if (open.length === 0) el.addClass("hptp-ticket-quiet");
+	if (ticket.backlog) el.addClass("hptp-ticket-parked");
 	if (ticket.priority) el.addClass(`hptp-priority-${ticket.priority}`);
 
 	const header = el.createDiv({ cls: "hptp-ticket-header" });
@@ -95,6 +113,20 @@ function renderTicketCard(
 	keyEl.addEventListener("click", () => void ctx.openPath(ticket.notePath));
 
 	const actions = header.createDiv({ cls: "hptp-ticket-actions" });
+
+	const parkLabel = ticket.backlog
+		? `Take ${ticket.key} out of the backlog`
+		: `Move ${ticket.key} to the backlog`;
+	const parkButton = actions.createEl("button", {
+		cls: "hptp-icon-button",
+		attr: { "aria-label": parkLabel, title: parkLabel },
+	});
+	setIcon(parkButton, ticket.backlog ? "archive-restore" : "archive");
+	parkButton.addEventListener("click", (ev) => {
+		ev.stopPropagation();
+		void ctx.plugin.setTicketBacklog(ticket, !ticket.backlog);
+	});
+
 	const addButton = actions.createEl("button", {
 		cls: "hptp-icon-button",
 		attr: {
@@ -114,7 +146,14 @@ function renderTicketCard(
 
 	const meta = el.createDiv({ cls: "hptp-ticket-meta" });
 
-	if (ticket.status) {
+	if (ticket.backlog) {
+		meta.createSpan({
+			cls: "hptp-chip hptp-chip-status hptp-status-backlog",
+			text: "Backlog",
+		});
+	}
+	// A status that only says "backlog" would repeat the chip above.
+	if (ticket.status && !(ticket.backlog && BACKLOG_WORDS.test(ticket.status))) {
 		meta.createSpan({
 			cls: `hptp-chip hptp-chip-status hptp-status-${slug(ticket.status)}`,
 			text: ticket.status,

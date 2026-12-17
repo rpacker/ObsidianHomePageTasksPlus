@@ -126,7 +126,10 @@ Unrecognised `!` and `@` text is left alone, so "Ship it! now" stays intact.
 
 **Add task dialog** (ribbon, command, or the gear in the quick-add row) gives
 you priority, due and scheduled date pickers, and a target: the inbox file,
-today's daily note, or any ticket note.
+today's daily note, or any ticket note. The optional **Link** box takes a note
+(with autocomplete) or a URL for an outside ticket; it is appended to the task
+as `[[Note]]` or `[host](url)` and shows on the task as a clickable link chip.
+Links typed into a task by hand get chips too.
 
 ## Marking and editing
 
@@ -136,8 +139,10 @@ today's daily note, or any ticket note.
   priority.
 - **Click the date chip** for a quick menu: today, tomorrow, in 3 days, next
   week, in two weeks, or clear it.
-- **Click the text** to open the task in its file; **double-click** to edit
-  the text in place, leaving its metadata untouched.
+- **Click the text** to open the task in its file; **double-click** (or
+  **Edit task…** in the menu) to edit it: text, link, status, priority, due,
+  scheduled and start dates, and repeat rule. Tags, the created date and any
+  metadata the dialog doesn't show are kept as they are.
 - **Right-click** (or the ⋮ button) for everything else: in progress,
   cancelled, open in a new tab, delete.
 
@@ -161,6 +166,18 @@ Subfolders listed under **Not tickets** (default: `Archive`, `extra notes`)
 are skipped.
 
 New tickets get a frontmatter stub with Requirements / Tasks / Notes headings.
+
+### Backlog
+
+A ticket you have parked on purpose does not belong among the active ones.
+Hover a ticket card and press the archive button to move it to the backlog. It
+then sits behind **Show N in the backlog** at the bottom of the card, and the
+weekly review lists it under **On hold**, never as open, late or waiting.
+
+The button writes `backlog: true` to the ticket note's frontmatter, and
+`backlog: false` to take it back out. A `status` of `backlog`, `parked`,
+`on hold` or `deferred` counts too. The ticket's tasks still show in the task
+sections.
 
 ## Daily notes
 
@@ -194,6 +211,67 @@ Settings let you set the executable path (useful when Obsidian's `PATH` does
 not include `~/.local/bin`), a model override, the timeout, the heading, and
 extra prompt instructions. **Run test** confirms the CLI is reachable.
 
+## Weekly review
+
+**Weekly review** on the home page writes a status update for the last seven
+days and opens it in a new tab. It is written to be sent to the people you
+work for: ticket names and plain counts, with no checklist text, file names,
+branch names or commit hashes.
+
+| Section | What it lists |
+| --- | --- |
+| **Summary** | With **Enable AI summary** on: what moved, what is next and what needs attention, in plain words |
+| **Done this week** | Tickets with nothing left that were closed or ticked in the window, then other finished work |
+| **In progress** | Tickets with work left that had a step ticked in the window, as "12 of 31 steps done, 4 this week" |
+| **Still to do** | Tickets with work left and nothing ticked in the window |
+| **Blocked or waiting** | Tickets and tasks that wait on someone, with the reason |
+| **On hold** | Tickets in the [backlog](#backlog) |
+| **Code** | Commit subjects from each repository you name. Merges are counted, not listed |
+
+Tickets are in order of priority, then due date. A due date that has passed
+is marked "(overdue)".
+
+A ticket's state comes from the steps (checkboxes) in its own note or folder,
+and from its *tracking task*: a task outside the ticket that links to it, such
+as the inbox line `- [ ] Fix the import [[Fix the import]]`. A wiki link, a
+path, an `obsidian://` address and a bare ticket key all count. Closing the
+tracking task does not make a ticket "done" while steps are still unticked.
+Both the `✅ 2026-12-17` stamp and the Dataview `[completion:: 2026-12-17]`
+field date a finished step.
+
+A ticket is named by the `title` in its frontmatter, or else by its note or
+folder name.
+
+### Blocked or waiting
+
+Any of these puts a ticket under **Blocked or waiting**:
+
+- a frontmatter line: `blocked: no VPN access`, `waiting_on: Jerry` or
+  `blocked: true`
+- a `status` that says so, such as `waiting on hand-off`
+- an open step in the ticket tagged `#blocked` or `#waiting`
+
+An open task outside any ticket with one of those tags is listed there too.
+`blocked: false` switches it off whatever the status says.
+
+### Notes to self
+
+The note ends with an Obsidian comment (`%% … %%`). It lists what only you
+need: a ticket closed in the task list with steps still open, a ticket whose
+steps are all ticked but is still open in the task list, a ticket with no line
+in the task list, and each repository's branch and uncommitted files. Obsidian
+shows a comment while you edit and leaves it out of Reading view and PDF
+export, so send the update from one of those.
+
+The note is saved as `Weekly Reviews/Weekly review YYYY-MM-DD.md`. Pressing the
+button again on the same day rewrites that day's note, so keep your own notes
+somewhere else. It holds no checkboxes, so it never adds to your task counts.
+
+Commits are read with `git log`, `git rev-parse` and `git status`; nothing is
+written to a repository. The AI summary is built from the note's own text and
+the steps behind its counts. If the CLI fails, the note is written without
+that section.
+
 ## Settings
 
 **Sections** — show, hide and reorder the five blocks.
@@ -219,6 +297,9 @@ Periodic Notes import.
 
 **AI daily summary** — as described above.
 
+**Weekly review** — the folder reviews are saved in, how many days they cover,
+and the code repositories to read, one full path per line.
+
 ## Commands
 
 All available from the command palette, and bindable to hotkeys:
@@ -228,6 +309,7 @@ All available from the command palette, and bindable to hotkeys:
 - Focus quick add
 - Open today's daily note
 - Summarise today into the daily note
+- Write the weekly review
 - New ticket
 - Refresh home page
 
@@ -267,6 +349,8 @@ src/
   dailyNotes.ts      daily note discovery, creation, summary insertion
   claude.ts          Claude Code CLI child process
   summary.ts         summary prompt and the local fallback summary
+  weeklyReview.ts    weekly review: ticket states, finished work, the note
+  git.ts             reads commits from local repositories
   homeData.ts        the snapshot both the view and the summary are built from
   groups.ts          task groups: folders to groups, tasks to group blocks
   dates.ts           local-time date helpers

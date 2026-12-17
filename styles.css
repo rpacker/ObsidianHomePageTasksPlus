@@ -716,6 +716,7 @@
 .hptp-chip-date:hover,
 .hptp-chip-priority:hover,
 .hptp-chip-ticket:hover,
+.hptp-chip-link:hover,
 .hptp-chip-source:hover {
 	background: var(--background-modifier-border);
 	color: var(--text-normal);
@@ -750,6 +751,25 @@
 	font-weight: 600;
 	color: var(--text-accent);
 	background: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+}
+
+.hptp-chip-link {
+	cursor: pointer;
+	color: var(--text-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 8%, transparent);
+	max-width: 190px;
+}
+
+.hptp-chip-link > span:last-child {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.hptp-suggest-path {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
 }
 
 .hptp-chip-tag {
@@ -893,6 +913,16 @@
 
 .hptp-ticket-quiet {
 	opacity: 0.68;
+}
+
+.hptp-ticket-parked {
+	border-left-style: dashed;
+	opacity: 0.8;
+}
+
+.hptp-status-backlog {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
 }
 
 .hptp-ticket-header {

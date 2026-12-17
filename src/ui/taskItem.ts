@@ -8,7 +8,14 @@
 
 import { Menu, Notice, setIcon } from "obsidian";
 import { addDays, fullLabel, relativeLabel, todayISO } from "../dates";
-import { displayText, PRIORITY_EMOJI, PRIORITY_LABEL } from "../taskFormat";
+import {
+	displayText,
+	extractLinks,
+	noteLabel,
+	PRIORITY_EMOJI,
+	PRIORITY_LABEL,
+	stripTrailingLinks,
+} from "../taskFormat";
 import { groupIdForPath } from "../groups";
 import { effectiveDate } from "../homeData";
 import { PRIORITY_ORDER, type Priority, type Task } from "../types";
@@ -90,9 +97,10 @@ export function renderTaskItem(
 	const body = row.createDiv({ cls: "hptp-task-body" });
 
 	const textEl = body.createDiv({ cls: "hptp-task-text" });
-	const text = displayText(task.description);
+	// Trailing links get chips of their own below, so they are not repeated.
+	const text = displayText(stripTrailingLinks(task.description));
 	textEl.setText(text || "(empty task)");
-	textEl.setAttribute("title", "Click to open · double-click to edit the text");
+	textEl.setAttribute("title", "Click to open · double-click to edit");
 
 	textEl.addEventListener("click", (ev) => {
 		ev.stopPropagation();
@@ -163,6 +171,39 @@ export function renderTaskItem(
 			);
 			if (ticket) void ctx.openPath(ticket.notePath);
 			else new Notice(`No note found for ${task.ticket}.`);
+		});
+	}
+
+	for (const link of extractLinks(task.description)) {
+		// The ticket chip already covers a link to the ticket's own note.
+		if (
+			link.kind === "note" &&
+			task.ticket &&
+			noteLabel(link.target).toLowerCase() === task.ticket.toLowerCase()
+		) {
+			continue;
+		}
+		const chip = meta.createSpan({ cls: "hptp-chip hptp-chip-link" });
+		setIcon(
+			chip.createSpan({ cls: "hptp-chip-icon" }),
+			link.kind === "url" ? "external-link" : "link",
+		);
+		chip.createSpan({ text: link.label });
+		chip.setAttribute(
+			"title",
+			link.kind === "url" ? link.target : `Open ${link.target}`,
+		);
+		chip.addEventListener("click", (ev) => {
+			ev.stopPropagation();
+			if (link.kind === "url") {
+				window.open(link.target, "_blank");
+			} else {
+				void ctx.app.workspace.openLinkText(
+					link.target,
+					task.path,
+					ev.ctrlKey || ev.metaKey,
+				);
+			}
 		});
 	}
 
@@ -290,7 +331,7 @@ function showTaskMenu(ev: MouseEvent, task: Task, ctx: SectionContext): void {
 
 	menu.addItem((item) =>
 		item
-			.setTitle("Edit text…")
+			.setTitle("Edit task…")
 			.setIcon("pencil")
 			.onClick(() => void ctx.editTask(task)),
 	);

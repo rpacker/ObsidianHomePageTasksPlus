@@ -24,7 +24,7 @@ import { renderStats } from "./sections/stats";
 import { renderTickets } from "./sections/tickets";
 import type { SectionContext } from "./sections/context";
 import { StaleTaskError } from "./taskStore";
-import { TextPromptModal } from "./modals/textPrompt";
+import { EditTaskModal } from "./modals/addTask";
 import type HomePagePlugin from "./main";
 import type { SectionId } from "./settings";
 import type { Priority, Task, Ticket } from "./types";
@@ -175,21 +175,9 @@ export class HomeView extends ItemView {
 	}
 
 	private async editTask(task: Task): Promise<void> {
-		new TextPromptModal(
-			this.app,
-			{
-				title: "Edit task",
-				description:
-					"Only the text changes. Priority, dates and tags stay as they are.",
-				initialValue: task.description,
-				submitText: "Save",
-			},
-			async (value) => {
-				await this.runTaskAction(() =>
-					this.plugin.tasks.setDescription(task, value),
-				);
-			},
-		).open();
+		new EditTaskModal(this.app, task, async (edit) => {
+			await this.runTaskAction(() => this.plugin.tasks.update(task, edit));
+		}).open();
 	}
 
 	/** Open a file, scrolling to a line when given one. */
@@ -295,6 +283,9 @@ export class HomeView extends ItemView {
 				void this.plugin.summariseToday(),
 			);
 		}
+		this.heroButton(actions, "calendar-check", "Weekly review", () =>
+			void this.plugin.writeWeeklyReview(),
+		);
 		this.heroButton(actions, "refresh-cw", "Refresh", () =>
 			void this.refresh(),
 		);

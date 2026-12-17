@@ -16,7 +16,40 @@ import {
 } from "./taskFormat";
 import { todayISO } from "./dates";
 import type { HomePageSettings } from "./settings";
-import type { Priority, Task } from "./types";
+import type { Priority, Task, TaskStatus } from "./types";
+
+/** Everything the edit dialog can change on a task. */
+export interface TaskEdit {
+	description: string;
+	status: TaskStatus;
+	priority: Priority;
+	due: string | null;
+	scheduled: string | null;
+	start: string | null;
+	recurrence: string | null;
+}
+
+/**
+ * Apply an edit to a freshly parsed task. Done and cancelled dates follow the
+ * status: kept when already set, stamped with `today` when newly reached,
+ * cleared when the status moves away. Tags, created date, block refs and
+ * unknown metadata are left as they are.
+ */
+export function applyEdit(current: Task, edit: TaskEdit, today: string): Task {
+	return {
+		...current,
+		description: edit.description.trim(),
+		status: edit.status,
+		priority: edit.priority,
+		due: edit.due,
+		scheduled: edit.scheduled,
+		start: edit.start,
+		recurrence: edit.recurrence,
+		done: edit.status === "done" ? (current.done ?? today) : null,
+		cancelled:
+			edit.status === "cancelled" ? (current.cancelled ?? today) : null,
+	};
+}
 
 /** Thrown when a task line no longer matches what we read. */
 export class StaleTaskError extends Error {
@@ -169,14 +202,10 @@ export class TaskStore {
 		await this.mutate(task, (current) => ({ ...current, due }));
 	}
 
-	/** Replace a task's description, keeping all of its metadata. */
-	async setDescription(task: Task, description: string): Promise<void> {
-		const trimmed = description.trim();
-		if (!trimmed) return;
-		await this.mutate(task, (current) => ({
-			...current,
-			description: trimmed,
-		}));
+	/** Apply a full edit from the edit dialog, keeping everything else. */
+	async update(task: Task, edit: TaskEdit): Promise<void> {
+		if (!edit.description.trim()) return;
+		await this.mutate(task, (current) => applyEdit(current, edit, todayISO()));
 	}
 
 	/** Delete the task's line outright. */
