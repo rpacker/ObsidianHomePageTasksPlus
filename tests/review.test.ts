@@ -210,7 +210,7 @@ const stuckLists = buildReviewData({
 check("an open step tagged #blocked moves the ticket to waiting", [keys(stuckLists.tickets.waiting), keys(stuckLists.tickets.active)], [["Stuck", "Told"], []]);
 check("a loose task tagged #waiting is listed", stuckLists.blockedTasks.map((b) => b.text), ["Renew the certificate"]);
 const stuckNote = buildReviewNote(stuckLists, null);
-check("waiting lines: reason first, overdue flagged", stuckNote.includes("## Blocked or waiting\n\n- **Stuck**: Get the VPN login from Ian. Due Tue Dec 1 (overdue). 1 of 2 steps done, 1 this week.\n- **Told**: Waiting on Jerry.\n- Renew the certificate\n"), true);
+check("waiting lines: reason first, overdue flagged", stuckNote.includes("### Blocked or waiting\n\n- **Stuck**: Get the VPN login from Ian. Due Tue Dec 1 (overdue). About half done.\n- **Told**: Waiting on Jerry.\n- Renew the certificate\n"), true);
 check("waiting in the headline", reviewHeadline(stuckLists), "1 finished · 0 in progress · 3 blocked or waiting");
 
 // ---------------------------------------------------------------- backlog
@@ -237,7 +237,7 @@ const parked = buildReviewData({
 check("a parked ticket is in no other list", [parked.tickets.finished, parked.tickets.active, parked.tickets.queued, parked.tickets.waiting].map((l) => l.length), [0, 0, 0, 0]);
 check("on hold lists them by name", keys(parked.tickets.backlog), ["Parked and waiting", "Parked but tracked", "Parked half done"]);
 const parkedNote = buildReviewNote(parked, null);
-check("on hold section: no dates, no priority, no overdue", parkedNote.includes("## On hold\n\n- **Parked and waiting**\n- **Parked but tracked**\n- **Parked half done**\n"), true);
+check("on hold section: no dates, no priority, no overdue", parkedNote.includes("### On hold\n\n- **Parked and waiting**\n- **Parked but tracked**\n- **Parked half done**\n"), true);
 check("closing a parked ticket's tracker is not reported as done", parkedNote.includes("Nothing was finished this week."), true);
 check("on hold in the headline", parkedNote.includes("**0 finished · 0 in progress · nothing blocked · 3 on hold**"), true);
 
@@ -258,39 +258,55 @@ const sent = note.slice(0, note.indexOf("\n%%\n"));
 check("title carries the window in words", note.split("\n")[0], "# Weekly update: Dec 11 – 17, 2026");
 check("summary section present with AI text", note.includes("## Summary\n\nClaude's paragraph.\n"), true);
 check("no summary section without AI text", buildReviewNote(data, null).includes("## Summary"), false);
-check("sections come in a manager's order", ["## Summary", "## Done this week", "## In progress", "## Still to do", "## Blocked or waiting", "## Code"].map((h) => sent.indexOf(h)).every((at, i, all) => at > (all[i - 1] ?? -1)), true);
-check("done: tickets, then one line per checklist note, then loose tasks by name", sent.includes("## Done this week\n\n- **Finished**: Finished Wed Dec 16. All 2 steps done, 1 this week.\n- **WordPress update run**: 4 steps done, none left.\n- Emoji stamp\n- Called Sami about the leads\n- Dataview stamp\n"), true);
-check("a tracker closed on an unfinished ticket is not under done", sent.slice(sent.indexOf("## Done"), sent.indexOf("## In progress")).includes("Client batches"), false);
-check("in progress lines", sent.includes("## In progress\n\n- **PTO time off**: High priority, due Fri Dec 18. 1 of 3 steps done, 1 this week.\n- **Ticked out**: The one step done this week, not closed yet.\n"), true);
-check("still to do lines", sent.includes("## Still to do\n\n- **RSA upload**: Highest priority.\n- **Brand new**: Medium priority. New this week.\n- **Client batches**: Medium priority. 2 steps, none done yet.\n- **Staging Server**: 1 step, none done yet.\n"), true);
-check("waiting line: the status is the reason, said once", sent.includes("## Blocked or waiting\n\n- **RP3-api**: Waiting on hand-off. Medium priority, due Thu Dec 24. 1 step, none done yet.\n"), true);
-check("code: merges counted but not listed, no hash, no branch", sent.includes("## Code\n\n- **CurareRMS**: 1 commit, 1 merge.\n\t- Mon Dec 14 · refactor: harden PTO logic\n"), true);
+check("the detail keeps its heading with or without a summary", [note, buildReviewNote(data, null)].map((n) => n.includes("\n## Details\n\n*The same week, item by item.*\n")), [true, true]);
+check("no step is mentioned above the notes to self", /\bsteps?\b/i.test(sent), false);
+check("sections come in a manager's order", ["## Summary", "## Details", "### Done this week", "### In progress", "### Still to do", "### Blocked or waiting"].map((h) => sent.indexOf(h)).every((at, i, all) => at > (all[i - 1] ?? -1)), true);
+check("done: tickets, then one line per checklist note, then loose tasks by name", sent.includes("### Done this week\n\n- **Finished**: Finished Wed Dec 16.\n- **WordPress update run**: Finished.\n- Emoji stamp\n- Called Sami about the leads\n- Dataview stamp\n"), true);
+check("a tracker closed on an unfinished ticket is not under done", sent.slice(sent.indexOf("### Done"), sent.indexOf("### In progress")).includes("Client batches"), false);
+check("in progress lines", sent.includes("### In progress\n\n- **PTO time off**: High priority, due Fri Dec 18. About a third done.\n- **Ticked out**: All planned work done, not closed out yet.\n"), true);
+check("still to do lines", sent.includes("### Still to do\n\n- **RSA upload**: Highest priority.\n- **Brand new**: Medium priority. New this week.\n- **Client batches**: Medium priority. Not started yet.\n- **Staging Server**: Not started yet.\n"), true);
+check("waiting line: the status is the reason, said once", sent.includes("### Blocked or waiting\n\n- **RP3-api**: Waiting on hand-off. Medium priority, due Thu Dec 24. Not started yet.\n"), true);
+check("no commit is mentioned above the notes to self", ["Code", "commit", "refactor", "CurareRMS"].filter((s) => sent.includes(s)), []);
+check("code is a note to self: merges counted but not listed, no hash", note.endsWith("- WordPress update run: 4 steps done, none left.\n\nCode:\n\n- CurareRMS: 1 commit, 1 merge.\n\t- Mon Dec 14 · refactor: harden PTO logic\n%%\n"), true);
 check("nothing internal above the notes to self", ["[[", "1464d77", "feature/pto-in-rms", "Home Page Tasks Plus", "task list", "Merge branch"].filter((s) => sent.includes(s)), []);
-check("notes to self sit in an Obsidian comment", note.endsWith("- CurareRMS: on feature/pto-in-rms, nothing uncommitted.\n%%\n"), true);
+check("notes to self sit in an Obsidian comment, then the step counts", note.slice(note.indexOf("\n%%\n")).includes("- CurareRMS: on feature/pto-in-rms, nothing uncommitted.\n\nStep counts:\n\n- Finished: all 2 steps done, 1 this week.\n- PTO time off: 1 of 3 steps done, 1 this week.\n- Ticked out: the one step done this week.\n- Client batches: 2 steps, none done yet.\n- Staging Server: 1 step, none done yet.\n- RP3-api: 1 step, none done yet.\n- WordPress update run: 4 steps done, none left.\n\nCode:\n"), true);
 check("notes to self: where the vault disagrees with itself", ["- Ticked out: every step is ticked, but it is still open in the task list.", "- Client batches: closed in the task list, but 2 steps still open.", "- Staging Server: no line in the task list."].map((l) => note.includes(l)), [true, true, true]);
 // The review folder is scanned like any other, so the note must not add tasks.
 check("the note holds no checkboxes", /^\s*[-*+] \[.\]/m.test(note), false);
 const titled = buildReviewNote(buildReviewData({ today: TODAY, days: 7, repos: [], tasks: [task("- [ ] box", "Tickets/RP9-x/RP9.md"), task("- [ ] box", "Tickets/Plain.md")], tickets: [{ ...ticket("RP9-x", "Tickets/RP9-x/RP9.md", "Tickets/RP9-x"), title: "Vendor API – leads into the hopper", titled: true }, { ...ticket("Plain", "Tickets/Plain.md"), title: "A heading deep in the note" }] }), null);
-check("a frontmatter title names the ticket, a heading does not", [titled.includes("- **Vendor API – leads into the hopper**: 1 step, none done yet."), titled.includes("- **Plain**: 1 step, none done yet.")], [true, true]);
+check("a frontmatter title names the ticket, a heading does not", [titled.includes("- **Vendor API – leads into the hopper**: Not started yet."), titled.includes("- **Plain**: Not started yet.")], [true, true]);
+
+// How far along a ticket is, in words: n of 10 steps done, one ticked this week.
+const farTasks: Task[] = [], farTickets: Ticket[] = [];
+for (const n of [1, 2, 4, 6, 7, 9]) {
+  const path = `Tickets/Far ${n}.md`;
+  farTickets.push(ticket(`Far ${n}`, path));
+  for (let i = 0; i < 10; i++) farTasks.push(task(i < n ? `- [x] box ✅ ${i === 0 ? "2026-12-16" : "2026-11-01"}` : "- [ ] box", path));
+}
+const far = buildReviewNote(buildReviewData({ today: TODAY, days: 7, repos: [], tasks: farTasks, tickets: farTickets }), null);
+check("how far along, in words", ["- **Far 1**: Just started.", "- **Far 2**: About a third done.", "- **Far 4**: About half done.", "- **Far 6**: About half done.", "- **Far 7**: Mostly done.", "- **Far 9**: Nearly finished."].map((l) => far.includes(`${l}\n`)), [true, true, true, true, true, true]);
+check("the counts behind the words are kept for the owner", far.slice(far.indexOf("\n%%\n")).includes("- Far 4: 4 of 10 steps done, 1 this week.\n"), true);
 
 const prompt = buildReviewPrompt(data);
-check("the prompt is for managers, forbids tools, and carries the body", ["The managers are not programmers", "Do not use any tools", "## Done this week", "**Needs attention:**"].map((s) => prompt.includes(s)), [true, true, true, true]);
+check("the prompt is for managers, forbids tools, and carries the body", ["The managers are not technical", "Do not use any tools", "### Done this week", "**Needs attention:**"].map((s) => prompt.includes(s)), [true, true, true, true]);
+check("the prompt keeps the bookkeeping out of the summary", ["Never mention steps, checklists or boxes", "never say ticked or unticked", "No technical or bookkeeping terms"].map((s) => prompt.includes(s)), [true, true, true]);
 check("the prompt carries the steps behind the counts", prompt.includes("WordPress update run\n  Done this week:\n  - Home page loads\n"), true);
 check("the prompt leaves the notes to self out", prompt.includes("Notes to self"), false);
 
 const emptyData = buildReviewData({ today: TODAY, days: 7, tasks: [], tickets: [], repos: [] });
 const empty = buildReviewNote(emptyData, null);
 check("an empty week says so, section by section", ["Nothing was finished this week.", "Nothing else was worked on this week.", "Nothing is blocked."].map((s) => empty.includes(s)), [true, true, true]);
-check("empty optional sections are left out", ["## Still to do", "## On hold", "## Code"].filter((s) => empty.includes(s)), []);
+check("empty optional sections are left out", ["### Still to do", "### On hold", "Code:"].filter((s) => empty.includes(s)), []);
 check("no repositories is a note to self, not a line for managers", empty.includes("- No code repositories set."), true);
+check("a week with no steps has no step counts", empty.includes("Step counts:"), false);
 check("empty headline", reviewHeadline(emptyData), "0 finished · 0 in progress · nothing blocked");
 
 const dirty: RepoActivity = { ...repo, uncommitted: 3, commits: [] };
 const dirtyNote = buildReviewNote({ ...data, repos: [dirty] }, null);
-check("a quiet repository", dirtyNote.includes("- **CurareRMS**: no commits this week.\n"), true);
-check("uncommitted files are a note to self", dirtyNote.includes("- CurareRMS: on feature/pto-in-rms, 3 files with uncommitted changes.\n%%"), true);
+check("a quiet repository", dirtyNote.endsWith("\nCode:\n\n- CurareRMS: no commits this week.\n%%\n"), true);
+check("uncommitted files are a note to self", dirtyNote.slice(dirtyNote.indexOf("\n%%\n")).includes("- CurareRMS: on feature/pto-in-rms, 3 files with uncommitted changes.\n"), true);
 const unreadable = buildReviewNote({ ...data, repos: [{ ...repo, commits: [], error: "not a git repository" }] }, null);
-check("an unreadable repository is a note to self, not fatal", [unreadable.includes("## Code"), unreadable.includes("- Could not read /code/CurareRMS: not a git repository\n%%")], [false, true]);
+check("an unreadable repository is a note to self, not fatal", [unreadable.includes("Code:"), unreadable.slice(unreadable.indexOf("\n%%\n")).includes("- Could not read /code/CurareRMS: not a git repository\n")], [false, true]);
 check("text that would close the comment early is defused", buildReviewNote({ ...data, repos: [{ ...repo, branch: "odd%%name" }] }, null).includes("on odd% %name,"), true);
 
 // ------------------------------------------------------------- git reader

@@ -1,8 +1,12 @@
 /**
  * The weekly review: a status update written to be sent to management. What
  * was finished, what is in progress, what is left, what is blocked, and what
- * is on hold, from the vault's tickets and tasks, plus commits from your code
- * repositories.
+ * is on hold, from the vault's tickets and tasks. Commits from your code
+ * repositories are listed too, but only in the notes to self.
+ *
+ * The note runs from least to most detail, because its readers are not
+ * technical: a line of counts, a summary in everyday words, and only then the
+ * items one by one, under a heading of their own.
  *
  * Everything here is pure. Git output, tasks and tickets are handed in, so the
  * note can be built and tested without Obsidian or a repository.
@@ -548,8 +552,32 @@ const plainName = (ticket: Ticket): string =>
 const ticketName = (ticket: Ticket): string =>
 	`**${escapeText(plainName(ticket).replace(/\*/g, ""))}**`;
 
-/** "12 of 31 steps done, 4 this week". Empty for a ticket with no steps. */
-function progress(entry: TicketReview): string {
+/**
+ * How far along a ticket is, in words a manager can use: "about half done".
+ * Empty for a ticket with no steps. The counts behind it are the owner's
+ * bookkeeping, and go in the notes to self.
+ */
+function howFar(entry: TicketReview): string {
+	const total = entry.openBoxes + entry.doneBoxes;
+	if (total === 0) return "";
+	if (entry.openBoxes === 0) return "all planned work done, not closed out yet";
+	if (entry.doneBoxes === 0) {
+		// Work done elsewhere for the ticket still counts as a start.
+		return entry.related.length > 0 ? "" : "not started yet";
+	}
+	const share = entry.doneBoxes / total;
+	if (share < 0.2) return "just started";
+	if (share < 0.4) return "about a third done";
+	if (share < 0.65) return "about half done";
+	if (share < 0.9) return "mostly done";
+	return "nearly finished";
+}
+
+/**
+ * "12 of 31 steps done, 4 this week". Empty for a ticket with no steps.
+ * For the notes to self only: a step means nothing to the people it is sent to.
+ */
+function stepCounts(entry: TicketReview): string {
 	const total = entry.openBoxes + entry.doneBoxes;
 	const week = entry.doneNow.length;
 	if (total === 0) return "";
@@ -576,7 +604,7 @@ function ticketLine(entry: TicketReview, kind: TicketKind, data: ReviewData): st
 
 	if (kind === "finished") {
 		const day = finishedOn(entry, data.from, data.to);
-		parts.push(day ? `finished ${dayLabel(day)}` : "finished", progress(entry));
+		parts.push(day ? `finished ${dayLabel(day)}` : "finished");
 	} else if (kind === "backlog") {
 		// A status that only says "backlog" adds nothing here.
 		if (status && !BACKLOG_WORDS.test(status)) parts.push(status);
@@ -593,8 +621,7 @@ function ticketLine(entry: TicketReview, kind: TicketKind, data: ReviewData): st
 		}
 		parts.push(head.join(", "));
 
-		const steps = progress(entry);
-		parts.push(steps && entry.openBoxes === 0 ? `${steps}, not closed yet` : steps);
+		parts.push(howFar(entry));
 
 		const added = tracker?.created ?? ticket.date;
 		if (inWindow(added, data.from, data.to)) parts.push("new this week");
@@ -610,7 +637,7 @@ function ticketLine(entry: TicketReview, kind: TicketKind, data: ReviewData): st
 }
 
 function doneSection(data: ReviewData): string[] {
-	const lines: string[] = ["## Done this week", ""];
+	const lines: string[] = ["### Done this week", ""];
 	if (doneCount(data) === 0) {
 		lines.push("Nothing was finished this week.", "");
 		return lines;
@@ -622,10 +649,8 @@ function doneSection(data: ReviewData): string[] {
 	// Checklist notes read like tickets, so they follow them. Loose tasks last.
 	for (const group of data.other) {
 		if (group.itemised) continue;
-		const left = group.open === 0 ? "none left" : `${group.open} left`;
-		lines.push(
-			`- **${escapeText(group.label)}**: ${plural(group.tasks.length, "step")} done, ${left}.`,
-		);
+		const state = group.open === 0 ? "Finished." : "Partly done, more to do.";
+		lines.push(`- **${escapeText(group.label)}**: ${state}`);
 	}
 	for (const group of data.other) {
 		if (!group.itemised) continue;
@@ -649,10 +674,10 @@ function ticketSection(
 	extra: string[] = [],
 ): string[] {
 	if (entries.length + extra.length === 0) {
-		return whenEmpty === null ? [] : [`## ${heading}`, "", whenEmpty, ""];
+		return whenEmpty === null ? [] : [`### ${heading}`, "", whenEmpty, ""];
 	}
 	return [
-		`## ${heading}`,
+		`### ${heading}`,
 		"",
 		...entries.map((entry) => ticketLine(entry, kind, data)),
 		...extra,
@@ -660,14 +685,16 @@ function ticketSection(
 	];
 }
 
-/** Commits per repository, without hashes, branches or merges. */
-function codeSection(repos: RepoActivity[]): string[] {
-	const readable = repos.filter((repo) => !repo.error);
-	if (readable.length === 0) return [];
-
-	const lines: string[] = ["## Code", ""];
-	for (const repo of readable) {
-		const name = `**${escapeText(repo.name)}**`;
+/**
+ * Commits per repository, without hashes, branches or merges. For the notes
+ * to self: a commit subject is written for programmers, not for the people
+ * the update is sent to.
+ */
+export function codeNotes(repos: RepoActivity[]): string[] {
+	const lines: string[] = [];
+	for (const repo of repos) {
+		if (repo.error) continue;
+		const name = escapeText(repo.name);
 		const work = repo.commits.filter((commit) => !commit.merge);
 		const merges = repo.commits.length - work.length;
 		if (repo.commits.length === 0) {
@@ -684,11 +711,10 @@ function codeSection(repos: RepoActivity[]): string[] {
 			lines.push(`\t- …and ${work.length - MAX_COMMITS} more`);
 		}
 	}
-	lines.push("");
 	return lines;
 }
 
-/** Every section a manager reads, without the title or summary. */
+/** The detail: every section under the summary, item by item. */
 export function buildReviewBody(data: ReviewData): string {
 	const t = data.tickets;
 	return [
@@ -704,7 +730,6 @@ export function buildReviewBody(data: ReviewData): string {
 			data.blockedTasks.map((item) => `- ${escapeText(item.text)}`),
 		),
 		...ticketSection("On hold", t.backlog, "backlog", data, null),
-		...codeSection(data.repos),
 	]
 		.join("\n")
 		.trim();
@@ -754,7 +779,31 @@ export function reviewNotes(data: ReviewData): string[] {
 }
 
 /**
+ * The step counts behind "about half done", one line per piece of work. For
+ * the note's owner: the people it is sent to never see a step.
+ */
+export function stepNotes(data: ReviewData): string[] {
+	const t = data.tickets;
+	const notes: string[] = [];
+	for (const entry of [...t.finished, ...t.active, ...t.queued, ...t.waiting]) {
+		const counts = stepCounts(entry);
+		if (counts) notes.push(`${entry.ticket.key}: ${counts}.`);
+	}
+	for (const group of data.other) {
+		if (group.itemised) continue;
+		const left = group.open === 0 ? "none left" : `${group.open} left`;
+		notes.push(`${group.label}: ${plural(group.tasks.length, "step")} done, ${left}.`);
+	}
+	return notes.map(escapeText);
+}
+
+/**
  * The whole note. `summary` is Claude's text, or null without one.
+ *
+ * A manager can stop after the summary. "Details" is the same week item by
+ * item, for whoever wants to check one. Neither carries a step count or a
+ * commit: how far along a piece of work is, is said in words, and the counts
+ * and the commits are kept in the notes to self.
  *
  * Everything above the `%%` block is written to be sent as it stands. The
  * block is an Obsidian comment: shown while editing, left out of Reading
@@ -773,20 +822,25 @@ export function buildReviewNote(
 	if (summary?.trim()) {
 		lines.push("## Summary", "", summary.trim(), "");
 	}
-	lines.push(buildReviewBody(data), "");
+	lines.push("## Details", "", "*The same week, item by item.*", "", buildReviewBody(data), "");
 	lines.push(
 		"%%",
 		"Notes to self. Obsidian leaves this block out of Reading view and PDF export, so send the update from one of those.",
 		"",
 		`- Written by Home Page Tasks Plus on ${data.to}. Running it again the same day rewrites this note.`,
 		...reviewNotes(data).map((note) => `- ${note}`),
-		"%%",
-		"",
 	);
+	const counts = stepNotes(data);
+	if (counts.length > 0) {
+		lines.push("", "Step counts:", "", ...counts.map((note) => `- ${note}`));
+	}
+	const code = codeNotes(data.repos);
+	if (code.length > 0) lines.push("", "Code:", "", ...code);
+	lines.push("%%", "");
 	return lines.join("\n");
 }
 
-/** Steps behind the counts, so the summary can say what the work was. */
+/** The steps behind each item, so the summary can say what the work was. */
 function promptDetail(data: ReviewData): string[] {
 	const t = data.tickets;
 	const lines: string[] = [];
@@ -816,20 +870,22 @@ function promptDetail(data: ReviewData): string[] {
 /** The prompt asking Claude for the summary at the top of the update. */
 export function buildReviewPrompt(data: ReviewData): string {
 	return [
-		"You are writing the summary at the top of a weekly status update. A contract software developer sends it to the managers of the business they work for. The managers are not programmers. They want to know what moved, what comes next, and whether anything needs them.",
+		"You are writing the summary at the top of a weekly status update. A contract software developer sends it to the managers of the business they work for. The managers are not technical and have never seen the developer's task list. They want to know what got done, what comes next, and whether anything needs them. Many will read your summary and nothing else: the item-by-item detail comes after it, so the summary has to make sense on its own.",
 		"",
-		`Below is the rest of the update, covering ${rangeLabel(data.from, data.to)}, and after it the individual steps behind the counts. Requirements:`,
+		`Below is the rest of the update, covering ${rangeLabel(data.from, data.to)}, and after it the individual steps behind each item. Requirements:`,
 		"",
 		"- Write three short parts, each starting with its label in bold: **This week:**, **Next:** and **Needs attention:**.",
-		"- This week: two or three sentences on what was finished or moved forward, ticket by ticket. Say what the work does for the people who use the system.",
-		"- Next: what is being worked on next, highest priority and nearest due date first.",
-		"- Needs attention: anything blocked or waiting on someone, any overdue item, and any due date in the coming week that still has steps left. If there is none, write \"Nothing is blocked.\"",
-		"- Only work under \"Done this week\" is finished. For everything else, steps done are progress: do not call it finished, released, deployed or live.",
+		"- This week: two or three sentences on what was finished or moved forward. Say what each piece of work does for the people who use the system.",
+		"- Next: what is being worked on next, highest priority and nearest due date first. Name three at most, and say how many others are waiting behind them.",
+		"- Needs attention: anything blocked or waiting on someone, any overdue item, and any due date in the coming week that is not finished yet. If there is none, write \"Nothing is blocked.\"",
+		"- Write for a reader who is not technical: everyday words, short sentences, and what the work means for the business and its staff.",
+		"- Never mention steps, checklists or boxes, never say ticked or unticked, and never give a count of them. They are the developer's bookkeeping and mean nothing to the reader. For how far along a piece of work is, use the update's own words, such as \"about half done\" or \"mostly done\".",
+		"- No technical or bookkeeping terms: no file names, commands, server names, branch names, commits or code, no \"ticket\", \"tracker\" or \"backlog\", and not who carried out each step. Call each piece of work by its name. Where the name is technical, add a few plain words on what it is for, if the update makes that clear.",
+		"- Only work under \"Done this week\" is finished. Everything else is still in progress, however far along: do not call it finished, released, deployed or live.",
 		"- Items under \"On hold\" are parked on purpose. Name them in one clause at most, and never call them late or unfinished.",
-		"- Plain language. Describe outcomes, not process: leave out file names, commands, server names, branch names, and who carried out each step.",
-		"- Use only what is below. Do not invent work, dates, people, causes or ticket names, and do not add praise or padding.",
+		"- Use only what is below. Do not invent work, dates, people, causes or names, and do not add praise or padding.",
 		"- No heading, no preamble, no sign-off: the update already has a heading.",
-		"- 110 words or fewer.",
+		"- 130 words or fewer.",
 		"- Do not use any tools and do not read any files. Everything you need is in this prompt.",
 		"",
 		"--- The update ---",

@@ -58,7 +58,7 @@ export function obsidianGitRunner(): GitRunner {
 			if (!cp) {
 				reject(
 					new Error(
-						"git cannot be run here. The weekly review's code section needs Obsidian desktop.",
+						"git cannot be run here. The weekly review's commit list needs Obsidian desktop.",
 					),
 				);
 				return;

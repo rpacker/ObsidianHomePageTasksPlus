@@ -872,7 +872,7 @@ export class HomePageSettingTab extends PluginSettingTab {
 		new Setting(root).setName("Weekly review").setHeading();
 		root.createEl("p", {
 			cls: "hptp-settings-hint",
-			text: "The Weekly review button writes a note listing recent commits, the tasks you completed and the tickets still open. Commits are read with git log; nothing is written to a repository. With the AI summary on, Claude adds a short paragraph at the top.",
+			text: "The Weekly review button writes a status update to send to the people you work for: what was finished, what is in progress and what is blocked, in everyday words. With the AI summary on, Claude adds a summary at the top. Recent commits and step counts are listed for you alone, in a comment at the end that Reading view and PDF export leave out. Commits are read with git log; nothing is written to a repository.",
 		});
 
 		new Setting(root)
@@ -907,7 +907,7 @@ export class HomePageSettingTab extends PluginSettingTab {
 		new Setting(root)
 			.setName("Code repositories")
 			.setDesc(
-				"Folders on this computer whose commits are listed, one full path per line. Leave empty to skip the code section.",
+				"Folders on this computer whose commits are listed in the notes to self, one full path per line. Leave empty to list none.",
 			)
 			.addTextArea((t) =>
 				t

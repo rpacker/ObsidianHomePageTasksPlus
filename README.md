@@ -229,18 +229,22 @@ extra prompt instructions. **Run test** confirms the CLI is reachable.
 days, today included, and opens it in a new tab. Run every Friday, each one
 covers Saturday to Friday, so no day is in two updates. A step ticked after
 you run it on the last day is in neither, unless you run it again that day. It is written to be sent to the people you
-work for: ticket names and plain counts, with no checklist text, file names,
-branch names or commit hashes.
+work for, and reads from least to most detail: one line of counts, a
+**Summary** in everyday words for readers who are not technical, then
+**Details**, item by item. Nowhere does it carry checklist text, step counts,
+file names, branch names or commits. How far along a piece of work is, is
+said in words: "about half done". The counts behind the words are kept for you,
+in the [notes to self](#notes-to-self).
 
 | Section | What it lists |
 | --- | --- |
-| **Summary** | With **Enable AI summary** on: what moved, what is next and what needs attention, in plain words |
+| **Summary** | With **Enable AI summary** on: what got done, what is next and what needs attention. Written for managers: everyday words, no technical terms |
+| **Details** | The heading everything below sits under |
 | **Done this week** | Tickets with nothing left that were closed or ticked in the window, then other finished work |
-| **In progress** | Tickets with work left that had a step ticked in the window, as "12 of 31 steps done, 4 this week" |
+| **In progress** | Tickets with work left that had a step ticked in the window, as "about half done" |
 | **Still to do** | Tickets with work left and nothing ticked in the window |
 | **Blocked or waiting** | Tickets and tasks that wait on someone, with the reason |
 | **On hold** | Tickets in the [backlog](#backlog) |
-| **Code** | Commit subjects from each repository you name. Merges are counted, not listed |
 
 Tickets are in order of priority, then due date. A due date that has passed
 is marked "(overdue)".
@@ -273,7 +277,11 @@ An open task outside any ticket with one of those tags is listed there too.
 The note ends with an Obsidian comment (`%% … %%`). It lists what only you
 need: a ticket closed in the task list with steps still open, a ticket whose
 steps are all ticked but is still open in the task list, a ticket with no line
-in the task list, and each repository's branch and uncommitted files. Obsidian
+in the task list, and each repository's branch and uncommitted files. Under
+**Step counts** it gives the numbers the update leaves out, one line per piece
+of work: "PTO time off: 27 of 48 steps done, 11 this week." Under **Code** it
+lists the commit subjects from each repository you name, without hashes;
+merges are counted, not listed. Obsidian
 shows a comment while you edit and leaves it out of Reading view and PDF
 export, so send the update from one of those.
 
@@ -283,7 +291,7 @@ somewhere else. It holds no checkboxes, so it never adds to your task counts.
 
 Commits are read with `git log`, `git rev-parse` and `git status`; nothing is
 written to a repository. The AI summary is built from the note's own text and
-the steps behind its counts. If the CLI fails, the note is written without
+the steps behind each item. If the CLI fails, the note is written without
 that section.
 
 ## Settings

@@ -63,7 +63,7 @@
   "upcomingDays": 7,
   "hideCompleted": true,
   "byDateSort": "priority-high",
-  "byDateShowCompleted": true,
+  "byDateShowCompleted": false,
   "maxPerGroup": 25,
   "openOnStartup": true,
   "addCreatedDate": true,
