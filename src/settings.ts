@@ -120,7 +120,7 @@ export interface HomePageSettings {
 
 	/** Folder the weekly review notes are written to. */
 	reviewFolder: string;
-	/** How many days back the weekly review covers. */
+	/** How many days the weekly review covers, today included. */
 	reviewDays: number;
 	/** Absolute paths of git repositories whose commits the review lists. */
 	reviewRepoPaths: string[];
@@ -890,7 +890,9 @@ export class HomePageSettingTab extends PluginSettingTab {
 
 		new Setting(root)
 			.setName("Days covered")
-			.setDesc("How far back the review looks, counting back from today.")
+			.setDesc(
+				"How many days the review covers, today included. 7 on a Friday is Saturday to Friday.",
+			)
 			.addSlider((s) =>
 				s
 					.setLimits(1, 31, 1)

@@ -3,10 +3,12 @@
 import { setIcon } from "obsidian";
 import { renderCard, renderEmpty } from "../ui/card";
 import { renderTaskItem } from "../ui/taskItem";
-import { relativeLabel } from "../dates";
+import { setDoneIcon } from "../ui/doneIcon";
+import { fullLabel, relativeLabel } from "../dates";
 import { PRIORITY_EMOJI, PRIORITY_LABEL } from "../taskFormat";
 import { isClosed } from "../homeData";
 import type { SectionContext } from "./context";
+import { completionDate, isTicketDone } from "../ticketLinks";
 import { BACKLOG_WORDS } from "../ticketStore";
 import type { Ticket } from "../types";
 
@@ -107,9 +109,25 @@ function renderTicketCard(
 	const header = el.createDiv({ cls: "hptp-ticket-header" });
 
 	const keyEl = header.createDiv({ cls: "hptp-ticket-key" });
-	setIcon(keyEl.createSpan({ cls: "hptp-ticket-icon" }), ticket.folderPath ? "folder" : "file-text");
+	const iconEl = keyEl.createSpan({ cls: "hptp-ticket-icon" });
 	keyEl.createSpan({ text: ticket.key });
-	keyEl.setAttribute("title", `Open ${ticket.notePath}`);
+
+	// Ticking the ticket's task, here or in the note, turns its icon into a
+	// green check. Steps still open in the ticket are said in the tooltip.
+	if (isTicketDone(ticket)) {
+		el.addClass("hptp-ticket-done");
+		setDoneIcon(iconEl);
+		const day = ticket.tracker ? completionDate(ticket.tracker) : null;
+		const when = day ? `Task completed ${fullLabel(day)}` : "Task completed";
+		const left =
+			open.length > 0
+				? `, ${open.length} step${open.length === 1 ? "" : "s"} still open`
+				: "";
+		keyEl.setAttribute("title", `${when}${left} · open ${ticket.notePath}`);
+	} else {
+		setIcon(iconEl, ticket.folderPath ? "folder" : "file-text");
+		keyEl.setAttribute("title", `Open ${ticket.notePath}`);
+	}
 	keyEl.addEventListener("click", () => void ctx.openPath(ticket.notePath));
 
 	const actions = header.createDiv({ cls: "hptp-ticket-actions" });

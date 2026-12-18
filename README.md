@@ -156,7 +156,8 @@ Tickets/T3F-340/T3F-340.md    a folder, so attachments have somewhere to live
 ```
 
 For the folder form the primary note is `KEY.md`, else `index.md`,
-`README.md`, `notes.md`, else the most recently modified note in the folder.
+`README.md`, `notes.md`, else the note your task list links to, else the most
+recently modified note in the folder.
 Status, priority and date are read from frontmatter (`status`, `priority`,
 `date`/`due`, with a few aliases); `priority` accepts words or `p0`–`p4`.
 
@@ -166,6 +167,17 @@ Subfolders listed under **Not tickets** (default: `Archive`, `extra notes`)
 are skipped.
 
 New tickets get a frontmatter stub with Requirements / Tasks / Notes headings.
+
+### The green check
+
+A ticket's *tracking task* is a task outside the ticket that links to it, such
+as the inbox line `- [ ] Fix the import [[Fix the import]]`. Tick that task,
+on the home page or in the note, and the ticket's icon turns into a green
+check. The link to the ticket on the finished task's row gets the same check.
+
+The check says the task is ticked, not that every step in the ticket is. Steps
+still open are counted on the card and named in the icon's tooltip. Reopen the
+task, or add another open task that links to the ticket, and the check goes.
 
 ### Backlog
 
@@ -214,7 +226,9 @@ extra prompt instructions. **Run test** confirms the CLI is reachable.
 ## Weekly review
 
 **Weekly review** on the home page writes a status update for the last seven
-days and opens it in a new tab. It is written to be sent to the people you
+days, today included, and opens it in a new tab. Run every Friday, each one
+covers Saturday to Friday, so no day is in two updates. A step ticked after
+you run it on the last day is in neither, unless you run it again that day. It is written to be sent to the people you
 work for: ticket names and plain counts, with no checklist text, file names,
 branch names or commit hashes.
 
@@ -346,6 +360,7 @@ src/
   taskFormat.ts      parsing and serialisation of Tasks-plugin format
   taskStore.ts       vault scanning and the safe write path
   ticketStore.ts     ticket discovery across both folder layouts
+  ticketLinks.ts     which tasks belong to, link to and close a ticket
   dailyNotes.ts      daily note discovery, creation, summary insertion
   claude.ts          Claude Code CLI child process
   summary.ts         summary prompt and the local fallback summary

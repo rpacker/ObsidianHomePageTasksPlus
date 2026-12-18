@@ -18,6 +18,8 @@ import {
 } from "../taskFormat";
 import { groupIdForPath } from "../groups";
 import { effectiveDate } from "../homeData";
+import { ticketForLink } from "../ticketLinks";
+import { setDoneIcon } from "./doneIcon";
 import { PRIORITY_ORDER, type Priority, type Task } from "../types";
 import type { SectionContext } from "../sections/context";
 import { groupDragType } from "./taskGroup";
@@ -184,14 +186,26 @@ export function renderTaskItem(
 			continue;
 		}
 		const chip = meta.createSpan({ cls: "hptp-chip hptp-chip-link" });
-		setIcon(
-			chip.createSpan({ cls: "hptp-chip-icon" }),
-			link.kind === "url" ? "external-link" : "link",
-		);
+		const chipIcon = chip.createSpan({ cls: "hptp-chip-icon" });
+		// A finished task's link to its ticket shows a green check.
+		const closes =
+			task.status === "done"
+				? ticketForLink(ctx.data.tickets, link)
+				: null;
+		if (closes) {
+			chip.addClass("hptp-chip-ticket-done");
+			setDoneIcon(chipIcon);
+		} else {
+			setIcon(chipIcon, link.kind === "url" ? "external-link" : "link");
+		}
 		chip.createSpan({ text: link.label });
 		chip.setAttribute(
 			"title",
-			link.kind === "url" ? link.target : `Open ${link.target}`,
+			closes
+				? `Completed · open ${closes.key}`
+				: link.kind === "url"
+					? link.target
+					: `Open ${link.target}`,
 		);
 		chip.addEventListener("click", (ev) => {
 			ev.stopPropagation();

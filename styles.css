@@ -958,6 +958,12 @@
 	height: 14px;
 }
 
+/* A ticket whose task is ticked off: its icon becomes a green check. */
+.hptp-ticket-done .hptp-ticket-icon,
+.hptp-chip-ticket-done .hptp-chip-icon {
+	color: var(--color-green, #30a46c);
+}
+
 .hptp-ticket-actions {
 	display: flex;
 	gap: 2px;

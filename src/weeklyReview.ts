@@ -18,7 +18,15 @@ import {
 	splitTrailingLinks,
 } from "./taskFormat";
 import { isWithin } from "./taskStore";
+import {
+	completionDate,
+	linkedNotes,
+	pickTracker,
+	ticketScope,
+} from "./ticketLinks";
 import { BACKLOG_WORDS } from "./ticketStore";
+
+export { completionDate };
 import { PRIORITY_ORDER, type Priority, type Task, type Ticket } from "./types";
 
 // ------------------------------------------------------------------- commits
@@ -80,21 +88,8 @@ export function parseGitLog(stdout: string): Commit[] {
 
 // ----------------------------------------------------------- completed tasks
 
-/** Dataview-style completion stamp, as the Tasks plugin can write it. */
-const DATAVIEW_DONE = /[[(]completion::\s*(\d{4}-\d{2}-\d{2})\s*[\])]/i;
-
 /** Any Dataview inline field: `[key:: value]` or `(key:: value)`. */
 const DATAVIEW_FIELD = /\s*[[(][A-Za-z][\w-]*::[^\])]*[\])]/g;
-
-/**
- * The day a task was finished: the `✅` stamp, or a Dataview
- * `[completion:: …]` field. Null for open tasks and undated completions.
- */
-export function completionDate(task: Task): string | null {
-	if (task.status !== "done") return null;
-	if (task.done) return task.done;
-	return DATAVIEW_DONE.exec(task.raw)?.[1] ?? null;
-}
 
 /**
  * Task text for the review: no tags, link syntax or inline fields.
@@ -190,37 +185,6 @@ export interface TicketLists {
 	backlog: TicketReview[];
 }
 
-const stripMd = (path: string): string => path.replace(/\.md$/i, "");
-
-/** The vault path named by an `obsidian://open?…&file=` address. */
-function obsidianFile(url: string): string | null {
-	const query = /^obsidian:\/\/open\/?\?(.*)$/i.exec(url)?.[1];
-	if (!query) return null;
-	for (const part of query.split("&")) {
-		const eq = part.indexOf("=");
-		if (eq === -1 || part.slice(0, eq) !== "file") continue;
-		try {
-			return decodeURIComponent(part.slice(eq + 1));
-		} catch {
-			return null;
-		}
-	}
-	return null;
-}
-
-/** Lower-cased note paths a task links to, without `.md` or `#heading`. */
-function linkedNotes(task: Task): string[] {
-	const out: string[] = [];
-	for (const link of extractLinks(task.description)) {
-		const target =
-			link.kind === "note" ? link.target : obsidianFile(link.target);
-		if (!target) continue;
-		const path = stripMd(target.split("#")[0].trim()).toLowerCase();
-		if (path) out.push(path);
-	}
-	return out;
-}
-
 /** Tags that mark an open task as blocked or waiting: `#blocked`, `#waiting`. */
 const WAITING_TAG = /^(blocked|blocker|waiting)([-_/].+)?$/i;
 
@@ -275,24 +239,7 @@ function sortTickets(
 		a.task.line - b.task.line;
 
 	for (const ticket of tickets) {
-		const note = stripMd(ticket.notePath).toLowerCase();
-		const base = noteLabel(ticket.notePath).toLowerCase();
-		const key = ticket.key.toLowerCase();
-		const folder = ticket.folderPath?.toLowerCase() ?? null;
-
-		const inside = (task: Task): boolean =>
-			task.path === ticket.notePath ||
-			(ticket.folderPath !== null &&
-				isWithin(task.path, ticket.folderPath));
-
-		const linksHere = (task: Task): boolean =>
-			task.ticket?.toLowerCase() === key ||
-			(links.get(task) ?? []).some(
-				(path) =>
-					path === note ||
-					(folder !== null && isWithin(path, folder)) ||
-					(!path.includes("/") && (path === base || path === key)),
-			);
+		const scope = ticketScope(ticket);
 
 		let openBoxes = 0;
 		let doneBoxes = 0;
@@ -301,7 +248,7 @@ function sortTickets(
 		const nextSteps: Task[] = [];
 		const trackers: Task[] = [];
 		for (const task of tasks) {
-			if (inside(task)) {
+			if (scope.inside(task)) {
 				claimed.add(task);
 				if (!isClosed(task)) {
 					openBoxes++;
@@ -312,18 +259,13 @@ function sortTickets(
 					const item = completed(task);
 					if (item) doneNow.push(item);
 				}
-			} else if (linksHere(task)) {
+			} else if (scope.tracks(task, links.get(task))) {
 				claimed.add(task);
 				trackers.push(task);
 			}
 		}
 
-		const tracker =
-			trackers.find((t) => !isClosed(t)) ??
-			[...trackers].sort((a, b) =>
-				(completionDate(b) ?? "").localeCompare(completionDate(a) ?? ""),
-			)[0] ??
-			null;
+		const tracker = pickTracker(trackers);
 
 		const related: CompletedTask[] = [];
 		for (const task of trackers) {
@@ -482,13 +424,17 @@ export interface ReviewData {
 	completedCount: number;
 }
 
-/** The window ending today: `days` days back, through today. */
+/**
+ * The window ending today: exactly `days` days, today included. Seven days
+ * run on a Friday is Saturday to Friday, so two weekly updates in a row never
+ * share a day.
+ */
 export function reviewWindow(
 	today: string,
 	days: number,
 ): { from: string; to: string } {
 	const span = Number.isFinite(days) ? Math.max(1, Math.round(days)) : 7;
-	return { from: addDays(today, -span), to: today };
+	return { from: addDays(today, 1 - span), to: today };
 }
 
 /** Gather everything the update shows. */

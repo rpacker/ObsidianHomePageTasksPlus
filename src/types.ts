@@ -81,6 +81,11 @@ export interface Ticket {
 	notePath: string;
 	/** Folder path when the ticket is a directory, else null. */
 	folderPath: string | null;
+	/**
+	 * Every note that belongs to the ticket: the note itself, or each note in
+	 * its folder. A link to any of them is a link to the ticket.
+	 */
+	notes: string[];
 	status: string | null;
 	/** Parked on purpose: `backlog: true`, or a status such as `parked`. */
 	backlog: boolean;
@@ -95,6 +100,11 @@ export interface Ticket {
 	tags: string[];
 	/** Tasks associated with this ticket. */
 	tasks: Task[];
+	/**
+	 * The task outside the ticket that stands for it, usually its inbox line:
+	 * the open one when there is one, otherwise the most recently closed.
+	 */
+	tracker: Task | null;
 	/** Last modified time (ms) of the primary note. */
 	mtime: number;
 }

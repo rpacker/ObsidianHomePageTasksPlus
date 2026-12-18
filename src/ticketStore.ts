@@ -10,6 +10,7 @@
 
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import { isWithin } from "./taskStore";
+import { attachTrackers, pointedNote } from "./ticketLinks";
 import type { HomePageSettings } from "./settings";
 import type { Priority, Task, Ticket } from "./types";
 
@@ -99,6 +100,18 @@ export function isBacklog(flag: unknown, status: string | null): boolean {
 	return status !== null && BACKLOG_WORDS.test(status);
 }
 
+/** Every markdown note in a folder, subfolders included. */
+function notesUnder(folder: TFolder): string[] {
+	const out: string[] = [];
+	for (const child of folder.children) {
+		if (child instanceof TFolder) out.push(...notesUnder(child));
+		else if (child instanceof TFile && child.extension === "md") {
+			out.push(child.path);
+		}
+	}
+	return out;
+}
+
 export class TicketStore {
 	constructor(
 		private app: App,
@@ -134,29 +147,42 @@ export class TicketStore {
 		for (const child of folder.children) {
 			if (child instanceof TFile) {
 				if (child.extension !== "md") continue;
-				const ticket = this.fromFile(child, child.basename, null);
+				const ticket = this.fromFile(child, child.basename, null, [
+					child.path,
+				]);
 				if (ticket) tickets.push(ticket);
 				continue;
 			}
 
 			if (child instanceof TFolder) {
 				if (excluded.has(child.name.toLowerCase())) continue;
-				const note = this.primaryNote(child);
+				const note = this.primaryNote(child, tasks);
 				if (!note) continue;
-				const ticket = this.fromFile(note, child.name, child.path);
+				const ticket = this.fromFile(
+					note,
+					child.name,
+					child.path,
+					notesUnder(child),
+				);
 				if (ticket) tickets.push(ticket);
 			}
 		}
 
 		this.attachTasks(tickets, tasks);
+		attachTrackers(tickets, tasks);
 		return tickets;
 	}
 
-	/** Choose the note that represents a ticket folder. */
-	private primaryNote(folder: TFolder): TFile | null {
-		const markdown = folder.children.filter(
-			(c): c is TFile => c instanceof TFile && c.extension === "md",
-		);
+	/**
+	 * Choose the note that represents a ticket folder: one with a telling
+	 * name, else the one the task list links to, else the newest. Without the
+	 * middle rule, editing a side note would make it the ticket, and the
+	 * ticket's title, status and tracking task would change with it.
+	 */
+	private primaryNote(folder: TFolder, tasks: Task[]): TFile | null {
+		const markdown = folder.children
+			.filter((c): c is TFile => c instanceof TFile && c.extension === "md")
+			.sort((a, b) => b.stat.mtime - a.stat.mtime);
 		if (markdown.length === 0) return null;
 
 		const preferred = [
@@ -169,7 +195,13 @@ export class TicketStore {
 			const hit = markdown.find((f) => f.basename.toLowerCase() === name);
 			if (hit) return hit;
 		}
-		return markdown.sort((a, b) => b.stat.mtime - a.stat.mtime)[0];
+
+		const pointed = pointedNote(
+			markdown.map((f) => f.path),
+			folder.path,
+			tasks,
+		);
+		return markdown.find((f) => f.path === pointed) ?? markdown[0];
 	}
 
 	/** Build a ticket from its primary note. */
@@ -177,6 +209,7 @@ export class TicketStore {
 		file: TFile,
 		key: string,
 		folderPath: string | null,
+		notes: string[],
 	): Ticket | null {
 		const cache = this.app.metadataCache.getFileCache(file);
 		const fm = (cache?.frontmatter ?? {}) as Record<string, unknown>;
@@ -206,6 +239,7 @@ export class TicketStore {
 			titled: written !== null,
 			notePath: file.path,
 			folderPath,
+			notes,
 			status: status?.trim() || null,
 			backlog: isBacklog(fm.backlog, status?.trim() || null),
 			waiting: waitingReason(fm, status?.trim() || null),
@@ -213,6 +247,7 @@ export class TicketStore {
 			date: date ?? null,
 			tags: [...new Set(tags)],
 			tasks: [],
+			tracker: null,
 			mtime: file.stat.mtime,
 		};
 	}

@@ -1,6 +1,7 @@
 import { parseTaskLine } from "../src/taskFormat";
 import { collectRepoActivity } from "../src/git";
 import { mergeSettings, parsePathList } from "../src/settings";
+import { attachTrackers, isTicketDone, pointedNote, ticketForLink } from "../src/ticketLinks";
 import { isBacklog, waitingReason } from "../src/ticketStore";
 import {
   GIT_LOG_FORMAT,
@@ -35,13 +36,16 @@ const task = (line: string, path = "Tasks/Tasks.md"): Task =>
 
 // `waiting` is worked out from the status, as the ticket store does it.
 const ticket = (key: string, notePath: string, folderPath: string | null = null, status: string | null = null, backlog = false, waiting: string | null = waitingReason({}, status)): Ticket => ({
-  key, title: key, titled: false, notePath, folderPath, status, backlog, waiting, priority: null, date: null, tags: [], tasks: [], mtime: 0,
+  key, title: key, titled: false, notePath, folderPath, notes: [notePath], status, backlog, waiting, priority: null, date: null, tags: [], tasks: [], tracker: null, mtime: 0,
 });
 
 // ---------------------------------------------------------------- window
-check("window is N days back through today", reviewWindow(TODAY, 7), { from: "2026-12-10", to: "2026-12-17" });
-check("window crosses a month", reviewWindow("2026-12-03", 7).from, "2026-11-26");
-check("a bad day count falls back to a week", reviewWindow(TODAY, Number.NaN).from, "2026-12-10");
+check("window is N days, today included", reviewWindow(TODAY, 7), { from: "2026-12-11", to: "2026-12-17" });
+check("seven days on a Friday is Saturday to Friday", [dayLabel(reviewWindow("2026-12-18", 7).from), dayLabel("2026-12-18")], ["Sat Dec 12", "Fri Dec 18"]);
+check("two Fridays in a row share no day", reviewWindow("2026-12-25", 7).from > reviewWindow("2026-12-18", 7).to, true);
+check("one day is today alone", reviewWindow(TODAY, 1), { from: TODAY, to: TODAY });
+check("window crosses a month", reviewWindow("2026-12-03", 7).from, "2026-11-27");
+check("a bad day count falls back to a week", reviewWindow(TODAY, Number.NaN).from, "2026-12-11");
 check("day label", dayLabel("2026-12-14"), "Mon Dec 14");
 check("range label", [rangeLabel("2026-12-10", "2026-12-17"), rangeLabel("2026-11-26", "2026-12-03"), rangeLabel("2026-12-28", "2027-01-04")], ["Dec 10 – 17, 2026", "Nov 26 – Dec 3, 2026", "Dec 28, 2026 – Jan 4, 2027"]);
 
@@ -87,7 +91,7 @@ check("a trailing web link is dropped", reviewText(task("- [x] API work [open](o
 check("long text is cut", reviewText(task(`- [x] ${"word ".repeat(60)}`), 40).length, 40);
 
 // ---------------------------------------------------------------- tickets
-const FROM = "2026-12-10";
+const FROM = reviewWindow(TODAY, 7).from;
 const tickets: Ticket[] = [
   ticket("PTO time off", "Tickets/PTO time off/PTO mechanism in RMS.md", "Tickets/PTO time off"),
   ticket("RP3-api", "Tickets/RP3-api/RP3.md", "Tickets/RP3-api", "waiting on hand-off"),
@@ -148,6 +152,39 @@ check("an open tracker beats a closed one", reopened.queued.length, 1);
 // A second linked task finished this week is work on the ticket.
 const linked = reviewTickets([ticket("Again", "Tickets/Again.md")], [task("- [x] Email the vendor [[Again]] ✅ 2026-12-15"), task("- [ ] Again [[Again]]")], FROM, TODAY);
 check("a finished linked task counts as progress", [linked.active.length, linked.active[0]?.related.map((r) => r.text)], [1, ["Email the vendor Again"]]);
+
+// ------------------------------------------------------- home page trackers
+attachTrackers(tickets, ticketTasks);
+const byKey = (key: string): Ticket => tickets.find((t) => t.key === key)!;
+check("a ticked tracking task marks its ticket done", ["Client batches", "Finished", "All done"].map((k) => isTicketDone(byKey(k))), [true, true, true]);
+check("an open tracking task does not", ["PTO time off", "RP3-api", "RSA upload", "Ticked out"].map((k) => isTicketDone(byKey(k))), [false, false, false, false]);
+check("no tracking task is not done, even with every step ticked", [byKey("Staging Server").tracker, isTicketDone(byKey("Staging Server"))], [null, false]);
+const again = [ticket("Again", "Tickets/Again.md")];
+attachTrackers(again, [task("- [x] Again [[Again]] ✅ 2026-12-01"), task("- [ ] Again, round two [[Again]]")]);
+check("a reopened ticket is not done", isTicketDone(again[0]), false);
+attachTrackers(again, [task("- [-] Again [[Again]] ❌ 2026-12-01")]);
+check("a cancelled tracking task is not a green check", isTicketDone(again[0]), false);
+attachTrackers(again, [task("- [x] Step inside [[Again]] ✅ 2026-12-01", "Tickets/Again.md")]);
+check("a step inside the ticket is never its tracking task", again[0].tracker, null);
+check("a link on a task finds its ticket", [
+  ticketForLink(tickets, { kind: "note", target: "PTO mechanism in RMS" })?.key,
+  ticketForLink(tickets, { kind: "note", target: "Tickets/RSA upload.md#Plan" })?.key,
+  ticketForLink(tickets, { kind: "url", target: "obsidian://open?vault=Curare&file=Tickets%2FRP3-api%2FRP3" })?.key,
+], ["PTO time off", "RSA upload", "RP3-api"]);
+check("other links find none", [ticketForLink(tickets, { kind: "note", target: "Some other note" }), ticketForLink(tickets, { kind: "url", target: "https://example.test/RP3" })], [null, null]);
+
+// A ticket folder with a side note: the note the task list links to is the ticket.
+const ptoNotes = ["Tickets/PTO time off/Security clean-up.md", "Tickets/PTO time off/PTO mechanism in RMS.md"];
+const ptoTasks = [
+  task("- [x] PTO mechanism in RMS [[PTO mechanism in RMS]] ✅ 2026-12-18"),
+  task("- [ ] Send the questions (draft in [[Security clean-up]])", "Tickets/PTO time off/PTO mechanism in RMS.md"),
+];
+check("the note the task list links to stands for the folder", pointedNote(ptoNotes, "Tickets/PTO time off", ptoTasks), "Tickets/PTO time off/PTO mechanism in RMS.md");
+check("links between the folder's own notes do not vote", pointedNote(ptoNotes, "Tickets/PTO time off", [ptoTasks[1]]), null);
+check("a full path votes too", pointedNote(ptoNotes, "Tickets/PTO time off", [task("- [ ] x [o](obsidian://open?vault=V&file=Tickets%2FPTO%20time%20off%2FSecurity%20clean-up)")]), ptoNotes[0]);
+const side: Ticket = { ...ticket("PTO time off", ptoNotes[0], "Tickets/PTO time off"), notes: ptoNotes };
+attachTrackers([side], ptoTasks);
+check("a link to any note of the folder finds the ticket", [side.tracker?.done, isTicketDone(side)], ["2026-12-18", true]);
 
 // ---------------------------------------------------------------- waiting
 check("blocked: gives its own reason", waitingReason({ blocked: "no VPN access" }, null), "no VPN access");
@@ -218,7 +255,7 @@ const data = buildReviewData({ today: TODAY, days: 7, tasks: [...ticketTasks, ..
 check("headline", reviewHeadline(data), "5 finished · 2 in progress · 4 still to do · 1 blocked or waiting");
 const note = buildReviewNote(data, "Claude's paragraph.");
 const sent = note.slice(0, note.indexOf("\n%%\n"));
-check("title carries the window in words", note.split("\n")[0], "# Weekly update: Dec 10 – 17, 2026");
+check("title carries the window in words", note.split("\n")[0], "# Weekly update: Dec 11 – 17, 2026");
 check("summary section present with AI text", note.includes("## Summary\n\nClaude's paragraph.\n"), true);
 check("no summary section without AI text", buildReviewNote(data, null).includes("## Summary"), false);
 check("sections come in a manager's order", ["## Summary", "## Done this week", "## In progress", "## Still to do", "## Blocked or waiting", "## Code"].map((h) => sent.indexOf(h)).every((at, i, all) => at > (all[i - 1] ?? -1)), true);
