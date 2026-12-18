@@ -16,12 +16,12 @@ import {
 	urlLinkMarkup,
 } from "../taskFormat";
 import { parseEntry } from "../quickParse";
+import { STAGE_LABEL, STAGE_ORDER, stageOf, type TaskStage } from "../stage";
 import type { TaskEdit } from "../taskStore";
 import {
 	PRIORITY_ORDER,
 	type Priority,
 	type Task,
-	type TaskStatus,
 	type Ticket,
 } from "../types";
 
@@ -51,12 +51,6 @@ export interface AddTaskOptions {
 	initialPriority?: Priority;
 }
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
-	todo: "To do",
-	inProgress: "In progress",
-	done: "Done",
-	cancelled: "Cancelled",
-};
 
 /** Looks like a web address rather than a note name. */
 function isUrl(text: string): boolean {
@@ -441,7 +435,9 @@ export class EditTaskModal extends TaskFormModal {
 	protected submitText = "Save";
 	// Existing text is saved as written: a hand-typed "@mon" stays text.
 	protected shorthand = false;
-	private status: TaskStatus;
+	/** The stage the task had when the dialog opened, and the one picked. */
+	private initialStage: TaskStage;
+	private stage: TaskStage;
 	private start: string | null;
 	private recurrence: string;
 
@@ -461,7 +457,8 @@ export class EditTaskModal extends TaskFormModal {
 		this.priority = task.priority;
 		this.due = task.due;
 		this.scheduled = task.scheduled;
-		this.status = task.status;
+		this.initialStage = stageOf(task);
+		this.stage = this.initialStage;
 		this.start = task.start;
 		this.recurrence = task.recurrence ?? "";
 	}
@@ -476,11 +473,9 @@ export class EditTaskModal extends TaskFormModal {
 
 	protected renderLeadFields(el: HTMLElement): void {
 		new Setting(el).setName("Status").addDropdown((d) => {
-			for (const [value, label] of Object.entries(STATUS_LABEL)) {
-				d.addOption(value, label);
-			}
-			d.setValue(this.status).onChange((v) => {
-				this.status = v as TaskStatus;
+			for (const stage of STAGE_ORDER) d.addOption(stage, STAGE_LABEL[stage]);
+			d.setValue(this.stage).onChange((v) => {
+				this.stage = v as TaskStage;
 			});
 		});
 	}
@@ -514,7 +509,10 @@ export class EditTaskModal extends TaskFormModal {
 	protected async save(fields: FormFields): Promise<void> {
 		await this.onSubmit({
 			...fields,
-			status: this.status,
+			status: this.task.status,
+			// Only a changed status moves the task. Otherwise the text is
+			// saved as typed, tags included.
+			...(this.stage !== this.initialStage ? { stage: this.stage } : {}),
 			start: this.start,
 			recurrence: this.recurrence.trim() || null,
 		});

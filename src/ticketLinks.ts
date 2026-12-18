@@ -169,6 +169,46 @@ export function isTicketDone(ticket: Ticket): boolean {
 	return ticket.tracker?.status === "done";
 }
 
+/** Steps still open in a ticket: unticked checkboxes in its own note or folder. */
+export function openSteps(ticket: Ticket): Task[] {
+	const scope = ticketScope(ticket);
+	return ticket.tasks.filter((task) => scope.inside(task) && !isClosed(task));
+}
+
+/** A ticket ticked as done while steps inside it are still open. */
+export interface OpenStepsWarning {
+	ticket: Ticket;
+	open: Task[];
+}
+
+/**
+ * Which tickets have just been ticked as done with steps still open.
+ *
+ * `before` holds the keys of the tickets that were done at the last look, and
+ * `done` is the same for this look: hand it back next time. The first look
+ * (`before` null) only takes stock, so tickets ticked long ago are not
+ * brought up when the plugin starts. For the same reason a tick stamped with
+ * an earlier day is not news: only one dated `today`, or not dated at all.
+ */
+export function newlyDoneWithOpenSteps(
+	tickets: Ticket[],
+	before: Set<string> | null,
+	today: string,
+): { done: Set<string>; warn: OpenStepsWarning[] } {
+	const done = new Set<string>();
+	const warn: OpenStepsWarning[] = [];
+	for (const ticket of tickets) {
+		if (!isTicketDone(ticket)) continue;
+		done.add(ticket.key);
+		if (before === null || before.has(ticket.key)) continue;
+		const day = ticket.tracker ? completionDate(ticket.tracker) : null;
+		if (day !== null && day !== today) continue;
+		const open = openSteps(ticket);
+		if (open.length > 0) warn.push({ ticket, open });
+	}
+	return { done, warn };
+}
+
 /** The ticket a link on a task points at, or null. */
 export function ticketForLink(
 	tickets: Ticket[],

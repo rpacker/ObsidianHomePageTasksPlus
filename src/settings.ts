@@ -102,6 +102,11 @@ export interface HomePageSettings {
 	maxPerGroup: number;
 	/** Open the home page when Obsidian starts. */
 	openOnStartup: boolean;
+	/**
+	 * Show a notice when a ticket's task is ticked as done while checkboxes
+	 * inside the ticket are still open.
+	 */
+	warnOpenSteps: boolean;
 	/** Write a `➕ created` date onto tasks added by this plugin. */
 	addCreatedDate: boolean;
 
@@ -156,6 +161,7 @@ export const DEFAULT_SETTINGS: HomePageSettings = {
 	byDateShowCompleted: false,
 	maxPerGroup: 25,
 	openOnStartup: false,
+	warnOpenSteps: true,
 	addCreatedDate: false,
 
 	aiEnabled: true,
@@ -683,6 +689,20 @@ export class HomePageSettingTab extends PluginSettingTab {
 						await this.save(false);
 					}),
 			);
+
+		new Setting(root)
+			.setName("Warn about open checkboxes")
+			.setDesc(
+				"When you tick a ticket's task as done, here or in the note, while checkboxes inside the ticket are still open, show a notice that names them. It stays until you click it.",
+			)
+			.addToggle((t) =>
+				t
+					.setValue(this.plugin.settings.warnOpenSteps)
+					.onChange(async (v) => {
+						this.plugin.settings.warnOpenSteps = v;
+						await this.save(false);
+					}),
+			);
 	}
 
 	private renderDailyNotes(root: HTMLElement): void {
@@ -907,7 +927,7 @@ export class HomePageSettingTab extends PluginSettingTab {
 		new Setting(root)
 			.setName("Code repositories")
 			.setDesc(
-				"Folders on this computer whose commits are listed in the notes to self, one full path per line. Leave empty to list none.",
+				"Folders on this computer, one full path per line. A ticket with a 'branch:' line is done once that branch is merged here into develop or main. Their commits are listed in the notes to self. Leave empty to go by the task list alone.",
 			)
 			.addTextArea((t) =>
 				t

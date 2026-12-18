@@ -13,6 +13,7 @@ import {
 	todayISO,
 } from "./dates";
 import { groupTasks, type TaskGroup } from "./groups";
+import { stageOf } from "./stage";
 import type {
 	DateBucket,
 	Priority,
@@ -201,6 +202,7 @@ const EMPTY_BUCKETS = (): Record<DateBucket, Task[]> => ({
 	tomorrow: [],
 	upcoming: [],
 	someday: [],
+	backlog: [],
 });
 
 const EMPTY_PRIORITIES = (): Record<Priority, Task[]> => ({
@@ -226,11 +228,11 @@ export function bucketByDate(
 
 	for (const task of tasks) {
 		if (!options.showCompleted && isClosed(task)) continue;
-		const bucket = bucketFor(
-			effectiveDate(task),
-			options.upcomingDays,
-			options.today,
-		);
+		// A parked task is not due, late or coming up: it waits in the backlog.
+		const bucket =
+			stageOf(task) === "backlog"
+				? "backlog"
+				: bucketFor(effectiveDate(task), options.upcomingDays, options.today);
 		buckets[bucket].push(task);
 	}
 
@@ -250,6 +252,8 @@ export function bucketByPriority(
 
 	for (const task of tasks) {
 		if (!options.showCompleted && isClosed(task)) continue;
+		// The board is for work in play. Parked tasks stay off it.
+		if (stageOf(task) === "backlog") continue;
 		byPriority[task.priority].push(task);
 	}
 
@@ -316,6 +320,8 @@ export function buildStats(
 	let overdue = 0;
 	let dueToday = 0;
 	for (const task of open) {
+		// A parked task is neither late nor due.
+		if (stageOf(task) === "backlog") continue;
 		const date = effectiveDate(task);
 		if (!date) continue;
 		const diff = daysBetween(today, date);

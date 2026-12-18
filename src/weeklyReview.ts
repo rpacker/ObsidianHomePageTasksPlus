@@ -14,6 +14,7 @@
 
 import { addDays, fromISO } from "./dates";
 import { isClosed } from "./homeData";
+import { stageOf } from "./stage";
 import {
 	PRIORITY_LABEL,
 	displayText,
@@ -151,9 +152,23 @@ export function completedBetween(
 /** Most unticked steps kept per ticket, for the summary prompt. */
 const MAX_NEXT = 3;
 
+/** What git says about the branch a ticket names in `branch:`. */
+export interface BranchState {
+	branch: string;
+	/** The day it was merged into develop or main. Null while it is not. */
+	merged: string | null;
+	/** Why git could not say, or null. With an error the task list decides. */
+	error: string | null;
+}
+
 /** How one ticket stands at the end of the window. */
 export interface TicketReview {
 	ticket: Ticket;
+	/**
+	 * What git says about the ticket's branch. Null when the ticket names no
+	 * branch, or it could not be checked: the tracking task decides then.
+	 */
+	git: BranchState | null;
 	/** Unticked steps inside the ticket's own note or folder. */
 	openBoxes: number;
 	/** Ticked steps inside it, whenever they were ticked. */
@@ -177,8 +192,17 @@ export interface TicketReview {
 }
 
 export interface TicketLists {
-	/** Nothing left, and it was closed or had steps ticked in the window. */
+	/**
+	 * Called done inside the window: the tracking task was ticked, whatever
+	 * steps are left. Or nothing is left and the last step was ticked.
+	 */
 	finished: TicketReview[];
+	/**
+	 * Done, with steps still open: follow-up on finished work. A ticket stays
+	 * here until its steps are ticked, and is in `finished` too in the week
+	 * it was called done.
+	 */
+	pending: TicketReview[];
 	/** Work left, and something was ticked in the window. */
 	active: TicketReview[];
 	/** Work left, nothing ticked in the window. */
@@ -189,11 +213,8 @@ export interface TicketLists {
 	backlog: TicketReview[];
 }
 
-/** Tags that mark an open task as blocked or waiting: `#blocked`, `#waiting`. */
-const WAITING_TAG = /^(blocked|blocker|waiting)([-_/].+)?$/i;
-
-const isWaitingTask = (task: Task): boolean =>
-	!isClosed(task) && task.tags.some((tag) => WAITING_TAG.test(tag));
+/** An open task marked blocked: `#blocked`, `#waiting`. */
+const isWaitingTask = (task: Task): boolean => stageOf(task) === "blocked";
 
 const inWindow = (date: string | null, from: string, to: string): boolean =>
 	date !== null && date >= from && date <= to;
@@ -204,10 +225,32 @@ const priorityOf = (entry: TicketReview): Priority =>
 const trackerOpen = (entry: TicketReview): boolean =>
 	entry.tracker !== null && !isClosed(entry.tracker);
 
+const trackerTicked = (entry: TicketReview): boolean =>
+	entry.tracker?.status === "done";
+
+/**
+ * Done means merged. A ticket that names its branch is done once git has
+ * that branch in develop or main, and not before, whatever is ticked. A
+ * ticket with no branch to go by is done when its tracking task is ticked.
+ *
+ * Steps still open do not change either answer. They are follow-up, and
+ * listed as pending.
+ */
+const isDone = (entry: TicketReview): boolean =>
+	entry.git ? entry.git.merged !== null : trackerTicked(entry);
+
+/** The day the ticket was done: the merge, or the tick. Null if not done. */
+function doneOn(entry: TicketReview): string | null {
+	if (!isDone(entry)) return null;
+	if (entry.git) return entry.git.merged;
+	return entry.tracker ? completionDate(entry.tracker) : null;
+}
+
 /** The day a finished ticket was last touched inside the window. */
 function finishedOn(entry: TicketReview, from: string, to: string): string | null {
 	const days = [...entry.doneNow, ...entry.related].map((item) => item.date);
-	const closed = entry.tracker ? completionDate(entry.tracker) : null;
+	const closed =
+		doneOn(entry) ?? (entry.tracker ? completionDate(entry.tracker) : null);
 	if (inWindow(closed, from, to)) days.push(closed as string);
 	return days.sort().pop() ?? null;
 }
@@ -218,12 +261,19 @@ function sortTickets(
 	tasks: Task[],
 	from: string,
 	to: string,
+	branches: BranchState[] = [],
 ): { lists: TicketLists; claimed: Set<Task> } {
+	const checked = new Map<string, BranchState>();
+	for (const state of branches) {
+		if (state.error === null) checked.set(state.branch, state);
+	}
+
 	const links = new Map<Task, string[]>();
 	for (const task of tasks) links.set(task, linkedNotes(task));
 
 	const lists: TicketLists = {
 		finished: [],
+		pending: [],
 		active: [],
 		queued: [],
 		waiting: [],
@@ -285,6 +335,7 @@ function sortTickets(
 
 		const entry: TicketReview = {
 			ticket,
+			git: (ticket.branch ? checked.get(ticket.branch) : null) ?? null,
 			openBoxes,
 			doneBoxes,
 			doneNow: doneNow.sort(newestFirst),
@@ -294,10 +345,23 @@ function sortTickets(
 			waiting,
 		};
 
-		const workLeft = trackerOpen(entry) || openBoxes > 0;
+		// A branch that is not merged is work left, even with all else ticked.
+		const unmerged = entry.git !== null && entry.git.merged === null;
+		const workLeft = unmerged || trackerOpen(entry) || openBoxes > 0;
 		const moved = doneNow.length + related.length > 0;
-		if (ticket.backlog) lists.backlog.push(entry);
-		else if (workLeft) {
+		// Parked in the ticket itself, or by moving its line in the task
+		// list to the backlog.
+		const parked =
+			ticket.backlog || (tracker !== null && stageOf(tracker) === "backlog");
+		if (parked) lists.backlog.push(entry);
+		else if (isDone(entry) && openBoxes > 0) {
+			// Done, with follow-up left. Finished in the week it was merged,
+			// pending (or waiting on someone) for as long as steps are open.
+			(waiting !== null ? lists.waiting : lists.pending).push(entry);
+			if (inWindow(doneOn(entry), from, to)) lists.finished.push(entry);
+		} else if (isDone(entry)) {
+			if (finishedOn(entry, from, to) !== null) lists.finished.push(entry);
+		} else if (workLeft) {
 			(waiting !== null
 				? lists.waiting
 				: moved
@@ -324,6 +388,11 @@ function sortTickets(
 				finishedOn(a, from, to) ?? "",
 			) || a.ticket.key.localeCompare(b.ticket.key),
 	);
+	lists.pending.sort(
+		(a, b) =>
+			(doneOn(b) ?? "").localeCompare(doneOn(a) ?? "") ||
+			a.ticket.key.localeCompare(b.ticket.key),
+	);
 	lists.backlog.sort((a, b) => a.ticket.key.localeCompare(b.ticket.key));
 
 	return { lists, claimed };
@@ -337,22 +406,30 @@ function sortTickets(
  * (`[[Ticket]]`, a path, an `obsidian://` address, or the ticket key).
  *
  * - **Backlog**: parked on purpose, whatever else is true.
+ * - **Finished**: done inside the window, whatever steps are left. Done is
+ *   the ticket's branch merged into develop or main (`branches`), or, for a
+ *   ticket that names no branch, its tracking task ticked. Also a ticket
+ *   with nothing left whose last step was ticked in the window.
+ * - **Pending**: done, with steps still open: follow-up on finished work.
+ *   Listed every week until the steps are ticked, and under Finished too in
+ *   the week it was done.
  * - **Waiting**: work left, and a `blocked:` or `waiting:` line, a status
  *   that says so, or an open step tagged `#blocked` or `#waiting`.
  * - **Active**: work left, and a step was ticked inside the window.
  * - **Queued**: work left, nothing ticked inside the window.
- * - **Finished**: nothing left, and it was closed or ticked in the window.
  *
- * "Work left" is an open tracking task or an unticked step. A ticket with
- * nothing left and nothing done in the window is old news and left out.
+ * "Work left" is a branch that is not merged, an open tracking task, or an
+ * unticked step in a ticket that is not done. A ticket with nothing left and
+ * nothing done in the window is old news and left out.
  */
 export function reviewTickets(
 	tickets: Ticket[],
 	tasks: Task[],
 	from: string,
 	to: string,
+	branches: BranchState[] = [],
 ): TicketLists {
-	return sortTickets(tickets, tasks, from, to).lists;
+	return sortTickets(tickets, tasks, from, to, branches).lists;
 }
 
 // ---------------------------------------------------------------- other work
@@ -419,6 +496,8 @@ export interface ReviewData {
 	from: string;
 	to: string;
 	repos: RepoActivity[];
+	/** What git said about each branch a ticket names. */
+	branches: BranchState[];
 	tickets: TicketLists;
 	/** Finished work that belongs to no ticket, grouped by note. */
 	other: CompletedGroup[];
@@ -448,6 +527,8 @@ export function buildReviewData(input: {
 	tasks: Task[];
 	tickets: Ticket[];
 	repos: RepoActivity[];
+	/** Whether each branch a ticket names is merged, from `collectBranchStates`. */
+	branches?: BranchState[];
 	/** The task inbox. Tasks finished there are named one by one. */
 	inboxPath?: string | null;
 	/** The daily notes folder, treated the same way. */
@@ -455,7 +536,14 @@ export function buildReviewData(input: {
 }): ReviewData {
 	const { from, to } = reviewWindow(input.today, input.days);
 	const completed = completedBetween(input.tasks, from, to);
-	const { lists, claimed } = sortTickets(input.tickets, input.tasks, from, to);
+	const branches = input.branches ?? [];
+	const { lists, claimed } = sortTickets(
+		input.tickets,
+		input.tasks,
+		from,
+		to,
+		branches,
+	);
 
 	const inbox = input.inboxPath ?? null;
 	const daily = input.dailyFolder?.replace(/^\/+|\/+$/g, "") || null;
@@ -466,6 +554,7 @@ export function buildReviewData(input: {
 		from,
 		to,
 		repos: input.repos,
+		branches,
 		tickets: lists,
 		other: groupOther(completed, input.tasks, claimed, loose),
 		blockedTasks: input.tasks
@@ -604,7 +693,13 @@ function ticketLine(entry: TicketReview, kind: TicketKind, data: ReviewData): st
 
 	if (kind === "finished") {
 		const day = finishedOn(entry, data.from, data.to);
-		parts.push(day ? `finished ${dayLabel(day)}` : "finished");
+		// Called done in an earlier week, so it is not finished a second
+		// time: what ended now is the work that was left over.
+		const closed = doneOn(entry);
+		const what =
+			closed !== null && closed < data.from ? "remaining work finished" : "finished";
+		parts.push(day ? `${what} ${dayLabel(day)}` : what);
+		if (entry.openBoxes > 0) parts.push("wrap-up tasks to follow");
 	} else if (kind === "backlog") {
 		// A status that only says "backlog" adds nothing here.
 		if (status && !BACKLOG_WORDS.test(status)) parts.push(status);
@@ -615,13 +710,15 @@ function ticketLine(entry: TicketReview, kind: TicketKind, data: ReviewData): st
 		const head: string[] = [];
 		const priority = priorityOf(entry);
 		if (priority !== "normal") head.push(`${PRIORITY_LABEL[priority]} priority`);
-		if (tracker?.due) {
+		// A due date belongs to the tracking task: once that is closed, the
+		// date was met or dropped, and is not shown as outstanding.
+		if (tracker?.due && trackerOpen(entry)) {
 			const late = tracker.due < data.to ? " (overdue)" : "";
 			head.push(`due ${dayLabel(tracker.due)}${late}`);
 		}
 		parts.push(head.join(", "));
 
-		parts.push(howFar(entry));
+		parts.push(isDone(entry) ? "follow-up on finished work" : howFar(entry));
 
 		const added = tracker?.created ?? ticket.date;
 		if (inWindow(added, data.from, data.to)) parts.push("new this week");
@@ -672,6 +769,8 @@ function ticketSection(
 	data: ReviewData,
 	whenEmpty: string | null,
 	extra: string[] = [],
+	/** A line under the heading saying what the section is, in italics. */
+	intro: string | null = null,
 ): string[] {
 	if (entries.length + extra.length === 0) {
 		return whenEmpty === null ? [] : [`### ${heading}`, "", whenEmpty, ""];
@@ -679,6 +778,7 @@ function ticketSection(
 	return [
 		`### ${heading}`,
 		"",
+		...(intro ? [`*${intro}*`, ""] : []),
 		...entries.map((entry) => ticketLine(entry, kind, data)),
 		...extra,
 		"",
@@ -742,9 +842,24 @@ export function buildReviewBody(data: ReviewData): string {
 export function reviewNotes(data: ReviewData): string[] {
 	const notes: string[] = [];
 	const t = data.tickets;
-	for (const entry of [...t.active, ...t.queued, ...t.waiting]) {
+	const all = new Set([...t.finished, ...t.pending, ...t.active, ...t.queued, ...t.waiting]);
+	const open = new Set([...t.active, ...t.queued, ...t.waiting]);
+	for (const entry of all) {
 		const name = entry.ticket.key;
-		if (!entry.tracker) {
+		const git = entry.git;
+		if (isDone(entry)) {
+			if (git && trackerOpen(entry)) {
+				notes.push(
+					`${name}: ${git.branch} is merged, so it is listed as finished. Its line in the task list is still open.`,
+				);
+			}
+		} else if (git && trackerTicked(entry)) {
+			notes.push(
+				`${name}: ticked in the task list, but ${git.branch} is not merged, so it is not listed as finished.`,
+			);
+		} else if (!open.has(entry)) {
+			// Finished with nothing left: no bookkeeping to point out.
+		} else if (!entry.tracker) {
 			notes.push(`${name}: no line in the task list.`);
 		} else if (!trackerOpen(entry)) {
 			notes.push(
@@ -752,6 +867,17 @@ export function reviewNotes(data: ReviewData): string[] {
 			);
 		} else if (entry.openBoxes === 0 && entry.doneBoxes > 0) {
 			notes.push(`${name}: every step is ticked, but it is still open in the task list.`);
+		}
+	}
+
+	const named = new Set(
+		[...all, ...t.backlog].map((entry) => entry.ticket.branch).filter(Boolean),
+	);
+	for (const state of data.branches) {
+		if (state.error !== null && named.has(state.branch)) {
+			notes.push(
+				`Could not check the branch ${state.branch} (${state.error}), so the task list decides whether its ticket is done.`,
+			);
 		}
 	}
 
@@ -779,13 +905,33 @@ export function reviewNotes(data: ReviewData): string[] {
 }
 
 /**
+ * Finished work that still has steps open, whenever it was finished. For the
+ * note's owner only: to the people the update is sent to, done is done, and
+ * work reported finished one week must not come back as pending the next.
+ */
+export function pendingNotes(data: ReviewData): string[] {
+	// Follow-up that waits on someone is listed under waiting instead.
+	const done = [...data.tickets.pending, ...data.tickets.waiting.filter(isDone)];
+	return done
+		.map((entry) => {
+			const day = doneOn(entry);
+			const when = day ? `finished ${dayLabel(day)}` : "finished";
+			const why = entry.git ? `${entry.git.branch} merged` : "ticked in the task list";
+			return `${entry.ticket.key}: ${when} (${why}), ${plural(entry.openBoxes, "step")} still open.`;
+		})
+		.map(escapeText);
+}
+
+/**
  * The step counts behind "about half done", one line per piece of work. For
  * the note's owner: the people it is sent to never see a step.
  */
 export function stepNotes(data: ReviewData): string[] {
 	const t = data.tickets;
 	const notes: string[] = [];
-	for (const entry of [...t.finished, ...t.active, ...t.queued, ...t.waiting]) {
+	// A ticket called done this week with steps left is in two lists.
+	const all = new Set([...t.finished, ...t.pending, ...t.active, ...t.queued, ...t.waiting]);
+	for (const entry of all) {
 		const counts = stepCounts(entry);
 		if (counts) notes.push(`${entry.ticket.key}: ${counts}.`);
 	}
@@ -830,6 +976,15 @@ export function buildReviewNote(
 		`- Written by Home Page Tasks Plus on ${data.to}. Running it again the same day rewrites this note.`,
 		...reviewNotes(data).map((note) => `- ${note}`),
 	);
+	const pending = pendingNotes(data);
+	if (pending.length > 0) {
+		lines.push(
+			"",
+			"Pending (finished, with steps still open):",
+			"",
+			...pending.map((note) => `- ${note}`),
+		);
+	}
 	const counts = stepNotes(data);
 	if (counts.length > 0) {
 		lines.push("", "Step counts:", "", ...counts.map((note) => `- ${note}`));
@@ -849,13 +1004,14 @@ function promptDetail(data: ReviewData): string[] {
 		lines.push(`  ${title}:`, ...items.slice(0, 8).map((item) => `  - ${item}`));
 		if (items.length > 8) lines.push(`  - …and ${items.length - 8} more`);
 	};
+	// Work finished in an earlier week is not brought up again.
 	for (const entry of [...t.finished, ...t.active, ...t.queued, ...t.waiting]) {
 		const done = [...entry.doneNow, ...entry.related].map((item) => item.text);
 		const next = entry.nextSteps.map((task) => reviewText(task));
 		if (done.length + next.length === 0) continue;
 		lines.push(plainName(entry.ticket));
 		list("Done this week", done);
-		list("Next steps", next);
+		list(isDone(entry) ? "Follow-up still to do" : "Next steps", next);
 		lines.push("");
 	}
 	for (const group of data.other) {
@@ -881,7 +1037,8 @@ export function buildReviewPrompt(data: ReviewData): string {
 		"- Write for a reader who is not technical: everyday words, short sentences, and what the work means for the business and its staff.",
 		"- Never mention steps, checklists or boxes, never say ticked or unticked, and never give a count of them. They are the developer's bookkeeping and mean nothing to the reader. For how far along a piece of work is, use the update's own words, such as \"about half done\" or \"mostly done\".",
 		"- No technical or bookkeeping terms: no file names, commands, server names, branch names, commits or code, no \"ticket\", \"tracker\" or \"backlog\", and not who carried out each step. Call each piece of work by its name. Where the name is technical, add a few plain words on what it is for, if the update makes that clear.",
-		"- Only work under \"Done this week\" is finished. Everything else is still in progress, however far along: do not call it finished, released, deployed or live.",
+		"- Work under \"Done this week\" is finished: it is built and merged. Say so plainly, and lead with the biggest piece of work. Everything under \"In progress\", \"Still to do\" and \"Blocked or waiting\" is not finished, however far along.",
+		"- Finished does not mean in use. Do not say released, deployed, live or in use unless a step done this week says so. Where a finished item says wrap-up tasks are to follow, say in a few plain words what is still to come for it, such as putting it on the live system or staff trying it out, with the date if the steps give one.",
 		"- Items under \"On hold\" are parked on purpose. Name them in one clause at most, and never call them late or unfinished.",
 		"- Use only what is below. Do not invent work, dates, people, causes or names, and do not add praise or padding.",
 		"- No heading, no preamble, no sign-off: the update already has a heading.",

@@ -19,6 +19,14 @@ import {
 import { groupIdForPath } from "../groups";
 import { effectiveDate } from "../homeData";
 import { ticketForLink } from "../ticketLinks";
+import {
+	BACKLOG_TAG,
+	BLOCKED_TAG,
+	STAGE_ICON,
+	STAGE_LABEL,
+	STAGE_ORDER,
+	stageOf,
+} from "../stage";
 import { setDoneIcon } from "./doneIcon";
 import { PRIORITY_ORDER, type Priority, type Task } from "../types";
 import type { SectionContext } from "../sections/context";
@@ -50,15 +58,19 @@ export function renderTaskItem(
 	row.addClass(`hptp-priority-${task.priority}`);
 	row.dataset.taskId = task.id;
 
-	if (task.status === "done") row.addClass("hptp-task-done");
-	if (task.status === "cancelled") row.addClass("hptp-task-cancelled");
-	if (task.status === "inProgress") row.addClass("hptp-task-progress");
+	const stage = stageOf(task);
+	if (stage === "done") row.addClass("hptp-task-done");
+	if (stage === "cancelled") row.addClass("hptp-task-cancelled");
+	if (stage === "inProgress") row.addClass("hptp-task-progress");
+	if (stage === "blocked") row.addClass("hptp-task-blocked");
+	if (stage === "backlog") row.addClass("hptp-task-backlog");
 
 	const date = effectiveDate(task);
 	const today = ctx.data.today;
-	if (date && date < today && task.status !== "done") {
-		row.addClass("hptp-task-overdue");
-	}
+	// A parked task is not late, whatever date it still carries.
+	const late =
+		date !== null && date < today && stage !== "done" && stage !== "backlog";
+	if (late) row.addClass("hptp-task-overdue");
 
 	if (draggable) {
 		row.draggable = true;
@@ -116,6 +128,22 @@ export function renderTaskItem(
 
 	const meta = body.createDiv({ cls: "hptp-task-meta" });
 
+	// Status first: the one chip every row has, and the place to change it.
+	const stageChip = meta.createSpan({
+		cls: `hptp-chip hptp-chip-stage hptp-stage-${stage}`,
+	});
+	setIcon(stageChip.createSpan({ cls: "hptp-chip-icon" }), STAGE_ICON[stage]);
+	stageChip.createSpan({ text: STAGE_LABEL[stage] });
+	stageChip.setAttribute("title", "Click to change status");
+	stageChip.setAttribute(
+		"aria-label",
+		`Status: ${STAGE_LABEL[stage]}. Click to change.`,
+	);
+	stageChip.addEventListener("click", (ev) => {
+		ev.stopPropagation();
+		showStageMenu(ev, task, ctx);
+	});
+
 	if (showPriority && task.priority !== "normal") {
 		const badge = meta.createSpan({
 			cls: `hptp-chip hptp-chip-priority hptp-chip-${task.priority}`,
@@ -132,7 +160,7 @@ export function renderTaskItem(
 
 	if (date) {
 		const chip = meta.createSpan({ cls: "hptp-chip hptp-chip-date" });
-		if (date < today && task.status !== "done") {
+		if (late) {
 			chip.addClass("hptp-chip-overdue");
 		} else if (date === today) {
 			chip.addClass("hptp-chip-today");
@@ -223,6 +251,8 @@ export function renderTaskItem(
 
 	for (const tag of task.tags) {
 		if (tag.toLowerCase().startsWith("ticket/")) continue;
+		// The status chip already says blocked or backlog.
+		if (BLOCKED_TAG.test(tag) || BACKLOG_TAG.test(tag)) continue;
 		meta.createSpan({ cls: "hptp-chip hptp-chip-tag", text: `#${tag}` });
 	}
 
@@ -261,6 +291,28 @@ export function sourceLabel(path: string): string {
 	const file = parts[parts.length - 1].replace(/\.md$/, "");
 	if (parts.length === 1) return file;
 	return `${parts[parts.length - 2]}/${file}`;
+}
+
+/** The stages as menu items, the current one ticked. */
+function addStageItems(menu: Menu, task: Task, ctx: SectionContext): void {
+	const current = stageOf(task);
+	for (const stage of STAGE_ORDER) {
+		menu.addItem((item) =>
+			item
+				.setTitle(STAGE_LABEL[stage])
+				.setIcon(STAGE_ICON[stage])
+				.setChecked(stage === current)
+				.onClick(() => {
+					if (stage !== current) void ctx.setStage(task, stage);
+				}),
+		);
+	}
+}
+
+function showStageMenu(ev: MouseEvent, task: Task, ctx: SectionContext): void {
+	const menu = new Menu();
+	addStageItems(menu, task, ctx);
+	menu.showAtMouseEvent(ev);
 }
 
 function showPriorityMenu(
@@ -318,28 +370,7 @@ function showDateMenu(ev: MouseEvent, task: Task, ctx: SectionContext): void {
 function showTaskMenu(ev: MouseEvent, task: Task, ctx: SectionContext): void {
 	const menu = new Menu();
 
-	menu.addItem((item) =>
-		item
-			.setTitle(task.status === "done" ? "Mark as not done" : "Mark as done")
-			.setIcon(task.status === "done" ? "rotate-ccw" : "check")
-			.onClick(() => void ctx.toggleTask(task)),
-	);
-
-	menu.addItem((item) =>
-		item
-			.setTitle("Mark as in progress")
-			.setIcon("loader")
-			.setChecked(task.status === "inProgress")
-			.onClick(() => void ctx.setStatus(task, "inProgress")),
-	);
-
-	menu.addItem((item) =>
-		item
-			.setTitle("Mark as cancelled")
-			.setIcon("ban")
-			.setChecked(task.status === "cancelled")
-			.onClick(() => void ctx.setStatus(task, "cancelled")),
-	);
+	addStageItems(menu, task, ctx);
 
 	menu.addSeparator();
 

@@ -4,6 +4,7 @@ import type { App } from "obsidian";
 import type HomePagePlugin from "../main";
 import type { HomeData } from "../homeData";
 import type { HomePageSettings } from "../settings";
+import type { TaskStage } from "../stage";
 import type { Priority, Task, Ticket } from "../types";
 
 export interface SectionContext {
@@ -28,7 +29,8 @@ export interface SectionContext {
 	toggleTask(task: Task): Promise<void>;
 	setPriority(task: Task, priority: Priority): Promise<void>;
 	setDue(task: Task, due: string | null): Promise<void>;
-	setStatus(task: Task, status: Task["status"]): Promise<void>;
+	/** Move a task to backlog, to do, in progress, blocked or complete. */
+	setStage(task: Task, stage: TaskStage): Promise<void>;
 	removeTask(task: Task): Promise<void>;
 	editTask(task: Task): Promise<void>;
 

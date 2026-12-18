@@ -130,8 +130,8 @@ export class HomeView extends ItemView {
 			setDue: (task, due) => this.runTaskAction(() =>
 				this.plugin.tasks.setDue(task, due),
 			),
-			setStatus: (task, status) => this.runTaskAction(() =>
-				this.plugin.tasks.setStatus(task, status),
+			setStage: (task, stage) => this.runTaskAction(() =>
+				this.plugin.tasks.setStage(task, stage),
 			),
 			removeTask: (task) => this.confirmRemove(task),
 			editTask: (task) => this.editTask(task),

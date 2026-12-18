@@ -17,7 +17,12 @@ import {
 import { ClaudeService } from "./claude";
 import { DailyNotesService } from "./dailyNotes";
 import { todayISO } from "./dates";
-import { collectRepoActivity, expandHome, obsidianGitRunner } from "./git";
+import {
+	collectBranchStates,
+	collectRepoActivity,
+	expandHome,
+	obsidianGitRunner,
+} from "./git";
 import { renameGroupFolder } from "./groups";
 import { buildHomeData, type HomeData } from "./homeData";
 import { AddTaskModal } from "./modals/addTask";
@@ -30,7 +35,9 @@ import {
 	type HomePageSettings,
 } from "./settings";
 import { buildFallbackSummary, buildPrompt } from "./summary";
+import { displayText } from "./taskFormat";
 import { TaskStore } from "./taskStore";
+import { newlyDoneWithOpenSteps } from "./ticketLinks";
 import { TicketStore } from "./ticketStore";
 import {
 	buildReviewData,
@@ -53,11 +60,20 @@ export default class HomePagePlugin extends Plugin {
 	/** True while a weekly review is being built, so a second click waits. */
 	private reviewRunning = false;
 
+	/**
+	 * Keys of the tickets whose task was ticked as done at the last look, or
+	 * null before the first. What is new since then is what was just ticked.
+	 */
+	private doneTickets: Set<string> | null = null;
+
 	/** Debounced so a burst of vault events causes one rescan. */
 	private scheduleRefresh = debounce(
 		() => {
 			this.tasks.invalidate();
 			this.refreshViews();
+			// With no home page open nothing rescans, so a tick made in a
+			// note would go unseen.
+			if (this.views().length === 0) void this.checkTickets();
 		},
 		600,
 		false,
@@ -84,6 +100,9 @@ export default class HomePagePlugin extends Plugin {
 		this.addSettingTab(new HomePageSettingTab(this.app, this));
 		this.registerCommands();
 		this.registerVaultWatchers();
+
+		// The first look only takes stock of what is ticked already.
+		this.app.workspace.onLayoutReady(() => void this.checkTickets());
 
 		if (this.settings.openOnStartup) {
 			this.app.workspace.onLayoutReady(() => {
@@ -144,10 +163,62 @@ export default class HomePagePlugin extends Plugin {
 	async loadHomeData(): Promise<HomeData> {
 		const tasks = await this.tasks.all();
 		const tickets = this.tickets.all(tasks);
+		this.warnOpenSteps(tickets);
 		const notes = await this.dailyNotes.recent(
 			this.settings.dailyNoteCount,
 		);
 		return buildHomeData(tasks, tickets, notes, this.settings, todayISO());
+	}
+
+	// ------------------------------------------------- open-checkbox warning
+
+	/** Rescan and look for tickets just ticked as done. Never throws. */
+	private async checkTickets(): Promise<void> {
+		try {
+			const tasks = await this.tasks.all();
+			this.warnOpenSteps(this.tickets.all(tasks));
+		} catch {
+			// A failed scan shows on the home page; nothing to add here.
+		}
+	}
+
+	/**
+	 * Say so when a ticket's task has just been ticked as done while
+	 * checkboxes inside the ticket are still open. Runs on every scan, and
+	 * has no awaits, so two scans in a row cannot both report the same tick.
+	 */
+	private warnOpenSteps(tickets: Ticket[]): void {
+		const { done, warn } = newlyDoneWithOpenSteps(
+			tickets,
+			this.doneTickets,
+			todayISO(),
+		);
+		this.doneTickets = done;
+		if (!this.settings.warnOpenSteps) return;
+
+		for (const { ticket, open } of warn) {
+			const message = createFragment((el) => {
+				el.createEl("strong", { text: `${ticket.key} is ticked as done` });
+				el.createDiv({
+					text: `${open.length} ${open.length === 1 ? "checkbox is" : "checkboxes are"} still open in the ticket:`,
+				});
+				const list = el.createEl("ul");
+				for (const step of open.slice(0, 3)) {
+					list.createEl("li", {
+						text: displayText(step.description) || "(empty task)",
+					});
+				}
+				if (open.length > 3) {
+					list.createEl("li", { text: `…and ${open.length - 3} more` });
+				}
+				const link = el.createEl("a", { text: "Open the ticket" });
+				link.addEventListener("click", () => {
+					void this.app.workspace.openLinkText(ticket.notePath, "", true);
+				});
+			});
+			// Stays until clicked: it is easy to miss while ticking things off.
+			new Notice(message, 0);
+		}
 	}
 
 	// ---------------------------------------------------------------- commands
@@ -355,12 +426,20 @@ export default class HomePagePlugin extends Plugin {
 				),
 			);
 
+			// Done means merged: ask git about each branch a ticket names.
+			const branches = await collectBranchStates(
+				run,
+				this.settings.reviewRepoPaths.map(expandHome),
+				[...new Set(tickets.flatMap((t) => (t.branch ? [t.branch] : [])))],
+			);
+
 			const data = buildReviewData({
 				today,
 				days,
 				tasks,
 				tickets,
 				repos,
+				branches,
 				inboxPath: this.tasks.inboxPath(),
 				dailyFolder: this.settings.dailyNoteFolder,
 			});

@@ -16,6 +16,7 @@ import type { Priority, Task, Ticket } from "./types";
 
 /** Frontmatter keys we read, in priority order. */
 const STATUS_KEYS = ["status", "state", "ticket-status"];
+const BRANCH_KEYS = ["branch", "git_branch", "git-branch"];
 const PRIORITY_KEYS = ["priority", "ticket-priority"];
 const DATE_KEYS = ["date", "due", "due-date", "created"];
 
@@ -244,6 +245,7 @@ export class TicketStore {
 			backlog: isBacklog(fm.backlog, status?.trim() || null),
 			waiting: waitingReason(fm, status?.trim() || null),
 			priority,
+			branch: firstString(fm, BRANCH_KEYS)?.trim() || null,
 			date: date ?? null,
 			tags: [...new Set(tags)],
 			tasks: [],
@@ -323,6 +325,7 @@ export class TicketStore {
 			`title: ${clean}`,
 			"status: open",
 			"priority: medium",
+			"branch:",
 			`date: ${today}`,
 			"tags:",
 			"  - ticket",

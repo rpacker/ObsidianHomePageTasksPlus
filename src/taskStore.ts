@@ -10,10 +10,12 @@
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import {
 	buildTaskLine,
+	extractTags,
 	isTaskLine,
 	parseTaskLine,
 	serialiseTask,
 } from "./taskFormat";
+import { withStage, type TaskStage } from "./stage";
 import { todayISO } from "./dates";
 import type { HomePageSettings } from "./settings";
 import type { Priority, Task, TaskStatus } from "./types";
@@ -22,6 +24,12 @@ import type { Priority, Task, TaskStatus } from "./types";
 export interface TaskEdit {
 	description: string;
 	status: TaskStatus;
+	/**
+	 * The stage to move the task to, when the dialog's status was changed.
+	 * It wins over `status`, and adds or removes the `#blocked` and
+	 * `#backlog` tags. Left out, the text's own tags are kept as typed.
+	 */
+	stage?: TaskStage;
 	priority: Priority;
 	due: string | null;
 	scheduled: string | null;
@@ -36,9 +44,11 @@ export interface TaskEdit {
  * unknown metadata are left as they are.
  */
 export function applyEdit(current: Task, edit: TaskEdit, today: string): Task {
-	return {
+	const description = edit.description.trim();
+	const edited: Task = {
 		...current,
-		description: edit.description.trim(),
+		description,
+		tags: extractTags(description),
 		status: edit.status,
 		priority: edit.priority,
 		due: edit.due,
@@ -49,6 +59,7 @@ export function applyEdit(current: Task, edit: TaskEdit, today: string): Task {
 		cancelled:
 			edit.status === "cancelled" ? (current.cancelled ?? today) : null,
 	};
+	return edit.stage === undefined ? edited : withStage(edited, edit.stage, today);
 }
 
 /** Thrown when a task line no longer matches what we read. */
@@ -171,27 +182,25 @@ export class TaskStore {
 		if (failed) throw new StaleTaskError();
 	}
 
-	/** Flip a task between todo and done, stamping or clearing ✅. */
+	/**
+	 * Flip a task between to do and complete, stamping or clearing ✅. A
+	 * finished task is no longer blocked or parked, so those tags go too.
+	 */
 	async toggleComplete(task: Task): Promise<void> {
-		await this.mutate(task, (current) => {
-			if (current.status === "done") {
-				return { ...current, status: "todo", done: null };
-			}
-			return { ...current, status: "done", done: todayISO() };
-		});
+		await this.mutate(task, (current) =>
+			withStage(
+				current,
+				current.status === "done" ? "todo" : "done",
+				todayISO(),
+			),
+		);
 	}
 
-	/** Set an explicit status. */
-	async setStatus(task: Task, status: Task["status"]): Promise<void> {
-		await this.mutate(task, (current) => ({
-			...current,
-			status,
-			done: status === "done" ? (current.done ?? todayISO()) : null,
-			cancelled:
-				status === "cancelled"
-					? (current.cancelled ?? todayISO())
-					: null,
-		}));
+	/** Move a task to a stage: backlog, to do, in progress, blocked, complete. */
+	async setStage(task: Task, stage: TaskStage): Promise<void> {
+		await this.mutate(task, (current) =>
+			withStage(current, stage, todayISO()),
+		);
 	}
 
 	async setPriority(task: Task, priority: Priority): Promise<void> {

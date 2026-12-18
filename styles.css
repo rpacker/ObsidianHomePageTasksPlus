@@ -722,6 +722,51 @@
 	color: var(--text-normal);
 }
 
+/* Status: the first chip on every task row. Click it to change the status. */
+.hptp-chip-stage {
+	cursor: pointer;
+}
+
+.hptp-chip-stage:hover {
+	filter: brightness(1.15);
+	color: var(--text-normal);
+}
+
+.hptp-stage-todo {
+	color: var(--text-faint);
+}
+
+.hptp-stage-inProgress {
+	background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+	color: var(--text-accent);
+	font-weight: 600;
+}
+
+.hptp-stage-blocked {
+	background: color-mix(in srgb, var(--hptp-bad) 14%, transparent);
+	color: var(--hptp-bad);
+	font-weight: 600;
+}
+
+.hptp-stage-backlog {
+	background: transparent;
+	border: 1px dashed var(--background-modifier-border);
+	padding: 1px 6px;
+}
+
+.hptp-stage-done {
+	background: color-mix(in srgb, var(--hptp-good) 14%, transparent);
+	color: var(--hptp-good);
+}
+
+.hptp-stage-cancelled {
+	color: var(--text-faint);
+}
+
+.hptp-task-backlog .hptp-task-text {
+	color: var(--text-muted);
+}
+
 .hptp-chip-overdue {
 	background: color-mix(in srgb, var(--hptp-bad) 14%, transparent);
 	color: var(--hptp-bad);

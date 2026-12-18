@@ -95,6 +95,11 @@ export interface Ticket {
 	 */
 	waiting: string | null;
 	priority: Priority | null;
+	/**
+	 * The git branch the ticket's code is on: `branch:` in frontmatter. The
+	 * weekly review calls the ticket done once that branch is merged.
+	 */
+	branch: string | null;
 	/** ISO date pulled from frontmatter or a `Date:` line. */
 	date: string | null;
 	tags: string[];
@@ -121,7 +126,14 @@ export interface DailyNote {
 }
 
 /** Buckets used by the "tasks by date" section. */
-export type DateBucket = "overdue" | "today" | "tomorrow" | "upcoming" | "someday";
+export type DateBucket =
+	| "overdue"
+	| "today"
+	| "tomorrow"
+	| "upcoming"
+	| "someday"
+	/** Parked on purpose (`#backlog`), whatever its date. */
+	| "backlog";
 
 /**
  * A user-defined group of top-level folders.

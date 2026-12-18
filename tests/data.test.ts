@@ -1,5 +1,7 @@
-import { parseTaskLine } from "../src/taskFormat";
-import { buildHomeData, buildStats, sortTickets, effectiveDate, isClosed } from "../src/homeData";
+import { parseTaskLine, serialiseTask } from "../src/taskFormat";
+import { bucketByDate, bucketByPriority, buildHomeData, buildStats, sortTickets, effectiveDate, isClosed } from "../src/homeData";
+import { STAGE_ORDER, stageOf, withStage, type TaskStage } from "../src/stage";
+import { applyEdit } from "../src/taskStore";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { buildFallbackSummary, buildContext } from "../src/summary";
 import type { Task, Ticket } from "../src/types";
@@ -127,6 +129,34 @@ check("fallback links the ticket", fallback.includes("[[T3F-340]]"), true);
 const quiet = buildHomeData([], [], [], DEFAULT_SETTINGS, TODAY);
 check("empty vault fallback is graceful", buildFallbackSummary(quiet).includes("Nothing due"), true);
 check("empty vault stats", buildStats([], DEFAULT_SETTINGS, TODAY).openTotal, 0);
+
+// ------------------------------------------------------------------ stages
+const stage = (line: string): TaskStage => stageOf(task(line));
+check("the stage each form of line stands for",
+  ["- [ ] a", "- [/] a", "- [ ] a #blocked", "- [ ] a #waiting", "- [ ] a #backlog", "- [x] a ✅ 2026-11-01", "- [-] a", "- [x] a #blocked ✅ 2026-11-01", "- [/] a #backlog", "- [ ] a #blocked #backlog"].map(stage),
+  ["todo", "inProgress", "blocked", "blocked", "backlog", "done", "cancelled", "done", "backlog", "blocked"]);
+
+const move = (line: string, to: TaskStage): string => serialiseTask(withStage(task(line), to, TODAY));
+check("to blocked: tag added, box open, the rest kept", move("- [/] Call Jerry ⏫ 📅 2026-11-06", "blocked"), "- [ ] Call Jerry #blocked ⏫ 📅 2026-11-06");
+check("the tag goes before links that end the line", move("- [ ] PTO in RMS [[PTO in RMS]] 🔼", "backlog"), "- [ ] PTO in RMS #backlog [[PTO in RMS]] 🔼");
+check("to in progress: tag removed", move("- [ ] Call Jerry #blocked ⏫", "inProgress"), "- [/] Call Jerry ⏫");
+check("blocked to backlog swaps the tag", move("- [ ] Call #waiting Jerry", "backlog"), "- [ ] Call Jerry #backlog");
+check("to complete: stamped, tag removed", move("- [ ] Call Jerry #blocked", "done"), "- [x] Call Jerry ✅ 2026-11-04");
+check("back to to do: stamp cleared", move("- [x] Call Jerry ✅ 2026-11-01", "todo"), "- [ ] Call Jerry");
+check("to cancelled", move("- [ ] Call Jerry #backlog", "cancelled"), "- [-] Call Jerry ❌ 2026-11-04");
+check("other tags are kept", move("- [ ] Call Jerry #phone #blocked #ticket/T3F-1", "todo"), "- [ ] Call Jerry #phone #ticket/T3F-1");
+check("already in that stage: the line is not rewritten", move("- [ ] Call Jerry #waiting", "blocked"), "- [ ] Call Jerry #waiting");
+check("a moved line reads back as the stage it was moved to", STAGE_ORDER.map((to) => stageOf(task(move("- [ ] Call Jerry [[Jerry]] ⏫", to)))), STAGE_ORDER);
+
+const plain = { priority: "normal" as const, due: null, scheduled: null, start: null, recurrence: null };
+check("the edit dialog's status moves the task", serialiseTask(applyEdit(task("- [ ] Call Jerry"), { ...plain, description: "Call Jerry back", status: "todo", stage: "blocked" }, TODAY)), "- [ ] Call Jerry back #blocked");
+check("an unchanged status keeps the tags as typed", serialiseTask(applyEdit(task("- [ ] Call Jerry #waiting"), { ...plain, description: "Call Jerry #waiting", status: "todo" }, TODAY)), "- [ ] Call Jerry #waiting");
+
+const mixed = [task("- [ ] Parked and late #backlog 📅 2026-11-01"), task("- [ ] Late 📅 2026-11-01"), task("- [ ] Stuck #blocked 📅 2026-11-04")];
+const mixedBuckets = bucketByDate(mixed, { showCompleted: false, upcomingDays: 7, today: TODAY });
+check("a backlog task leaves the date groups for its own", [mixedBuckets.overdue.length, mixedBuckets.today.length, mixedBuckets.backlog.map((t) => t.description)], [1, 1, ["Parked and late #backlog"]]);
+check("and stays off the priority board", Object.values(bucketByPriority(mixed, { showCompleted: false })).flat().length, 2);
+check("it is not counted late, but is still open", [buildStats(mixed, DEFAULT_SETTINGS, TODAY).overdue, buildStats(mixed, DEFAULT_SETTINGS, TODAY).openTotal], [1, 3]);
 
 console.log(`\n  ${pass} passed, ${failures.length} failed\n`);
 for (const f of failures) console.log(`  FAIL ${f}\n`);

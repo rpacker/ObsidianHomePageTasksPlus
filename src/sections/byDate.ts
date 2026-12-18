@@ -29,6 +29,7 @@ const DATE_GROUPS: DateGroup[] = [
 	{ bucket: "tomorrow", title: "Tomorrow", icon: "sunrise" },
 	{ bucket: "upcoming", title: "Upcoming", icon: "calendar-days" },
 	{ bucket: "someday", title: "No date", icon: "inbox", quiet: true },
+	{ bucket: "backlog", title: "Backlog", icon: "archive", quiet: true },
 ];
 
 const SORT_LABELS: Record<TaskSort, string> = {

@@ -143,8 +143,30 @@ Links typed into a task by hand get chips too.
   **Edit task…** in the menu) to edit it: text, link, status, priority, due,
   scheduled and start dates, and repeat rule. Tags, the created date and any
   metadata the dialog doesn't show are kept as they are.
-- **Right-click** (or the ⋮ button) for everything else: in progress,
-  cancelled, open in a new tab, delete.
+- **Right-click** (or the ⋮ button) for everything else: status, priority,
+  open in a new tab, delete.
+
+### Status
+
+Every task row starts with a status chip. Click it, or use the row's menu or
+the edit dialog, to move the task:
+
+| Status | Written as | On the home page |
+| --- | --- | --- |
+| **Backlog** | `- [ ] text #backlog` | Leaves the date groups for a **Backlog** group at the end, stays off the priority board, and is never counted late |
+| **To do** | `- [ ] text` | The default |
+| **In progress** | `- [/] text` | Blue chip |
+| **Blocked** | `- [ ] text #blocked` | Red chip. `#waiting` counts too |
+| **Complete** | `- [x] text ✅ 2026-12-18` | Same as ticking the checkbox |
+| **Cancelled** | `- [-] text ❌ 2026-12-18` | |
+
+Moving a task changes its checkbox and the one tag, and nothing else on the
+line. Completing a task removes `#blocked` or `#backlog`.
+
+In the [weekly review](#weekly-review), a blocked task is listed under
+**Blocked or waiting**. When the task is a ticket's line in the task list, the
+ticket follows it: blocked puts the ticket under **Blocked or waiting**, and
+backlog puts it under **On hold**.
 
 ## Tickets
 
@@ -178,6 +200,13 @@ check. The link to the ticket on the finished task's row gets the same check.
 The check says the task is ticked, not that every step in the ticket is. Steps
 still open are counted on the card and named in the icon's tooltip. Reopen the
 task, or add another open task that links to the ticket, and the check goes.
+
+When you tick a ticket's task while checkboxes inside the ticket are still
+open, a notice says so: how many are open, the first three by name, and a link
+to the ticket. It shows whether you tick on the home page or in the note, and
+stays until you click it. Ticks that were already there when Obsidian started
+are not brought up. **Warn about open checkboxes** in the settings turns it
+off.
 
 ### Backlog
 
@@ -240,7 +269,7 @@ in the [notes to self](#notes-to-self).
 | --- | --- |
 | **Summary** | With **Enable AI summary** on: what got done, what is next and what needs attention. Written for managers: everyday words, no technical terms |
 | **Details** | The heading everything below sits under |
-| **Done this week** | Tickets with nothing left that were closed or ticked in the window, then other finished work |
+| **Done this week** | Tickets [done](#done-means-merged) in the window, steps left or not, and tickets whose last step was ticked. Then other finished work |
 | **In progress** | Tickets with work left that had a step ticked in the window, as "about half done" |
 | **Still to do** | Tickets with work left and nothing ticked in the window |
 | **Blocked or waiting** | Tickets and tasks that wait on someone, with the reason |
@@ -252,13 +281,40 @@ is marked "(overdue)".
 A ticket's state comes from the steps (checkboxes) in its own note or folder,
 and from its *tracking task*: a task outside the ticket that links to it, such
 as the inbox line `- [ ] Fix the import [[Fix the import]]`. A wiki link, a
-path, an `obsidian://` address and a bare ticket key all count. Closing the
-tracking task does not make a ticket "done" while steps are still unticked.
+path, an `obsidian://` address and a bare ticket key all count.
+
 Both the `✅ 2026-12-17` stamp and the Dataview `[completion:: 2026-12-17]`
 field date a finished step.
 
 A ticket is named by the `title` in its frontmatter, or else by its note or
 folder name.
+
+### Done means merged
+
+A ticket is done when its branch is merged, whatever steps are still unticked.
+Name the branch in the ticket's frontmatter:
+
+```yaml
+branch: feature/pto-in-rms
+```
+
+The review looks for that branch in the [code repositories](#settings) you
+name, and calls the ticket done from the day the branch reached `develop`,
+`main` or `master`. Git outranks the task list both ways: a merged branch is
+done even if its tracking task is still open, and a ticked tracking task is
+not done while its branch is unmerged. A branch that was only created, with no
+commit made on it yet, is not merged, even though git has its commit in
+`main`.
+
+A ticket with no `branch:` line, or whose branch cannot be found, is done when
+its tracking task is ticked.
+
+A done ticket is listed under **Done this week** in the week it was done. If
+steps are still open, its line adds "wrap-up tasks to follow", and that is all
+the people you send the update to hear of them: work reported finished one week
+is never reported as pending the next. The ticket stays in your
+[notes to self](#notes-to-self), under **Pending**, until the steps are ticked.
+A due date is shown only while the tracking task is open.
 
 ### Blocked or waiting
 
@@ -275,9 +331,12 @@ An open task outside any ticket with one of those tags is listed there too.
 ### Notes to self
 
 The note ends with an Obsidian comment (`%% … %%`). It lists what only you
-need: a ticket closed in the task list with steps still open, a ticket whose
-steps are all ticked but is still open in the task list, a ticket with no line
+need: a ticket where git and
+the task list disagree (ticked but not merged, or merged but not ticked), a
+branch that could not be checked, a ticket whose steps are all ticked but is still open in the task list, a ticket with no line
 in the task list, and each repository's branch and uncommitted files. Under
+**Pending** it lists finished tickets that still have steps open, whenever
+they were finished, with the day and the number of steps. Under
 **Step counts** it gives the numbers the update leaves out, one line per piece
 of work: "PTO time off: 27 of 48 steps done, 11 this week." Under **Code** it
 lists the commit subjects from each repository you name, without hashes;
@@ -289,8 +348,8 @@ The note is saved as `Weekly Reviews/Weekly review YYYY-MM-DD.md`. Pressing the
 button again on the same day rewrites that day's note, so keep your own notes
 somewhere else. It holds no checkboxes, so it never adds to your task counts.
 
-Commits are read with `git log`, `git rev-parse` and `git status`; nothing is
-written to a repository. The AI summary is built from the note's own text and
+Commits and merges are read with `git log`, `rev-parse`, `status`, `reflog
+show`, `merge-base` and `rev-list`; nothing is written to a repository. The AI summary is built from the note's own text and
 the steps behind each item. If the CLI fails, the note is written without
 that section.
 
@@ -366,6 +425,7 @@ src/
   settings.ts        settings shape, defaults, settings tab
   types.ts           Task, Ticket, DailyNote
   taskFormat.ts      parsing and serialisation of Tasks-plugin format
+  stage.ts           a task's status: backlog, to do, in progress, blocked, complete
   taskStore.ts       vault scanning and the safe write path
   ticketStore.ts     ticket discovery across both folder layouts
   ticketLinks.ts     which tasks belong to, link to and close a ticket
