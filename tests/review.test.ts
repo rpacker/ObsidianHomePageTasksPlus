@@ -36,7 +36,7 @@ const task = (line: string, path = "Tasks/Tasks.md"): Task =>
 
 // `waiting` is worked out from the status, as the ticket store does it.
 const ticket = (key: string, notePath: string, folderPath: string | null = null, status: string | null = null, backlog = false, waiting: string | null = waitingReason({}, status)): Ticket => ({
-  key, title: key, titled: false, notePath, folderPath, notes: [notePath], status, backlog, waiting, priority: null, branch: null, date: null, tags: [], tasks: [], tracker: null, mtime: 0,
+  key, title: key, titled: false, notePath, folderPath, notes: [notePath], status, backlog, waiting, priority: null, branch: null, timeTags: [], estimate: null, time: null, date: null, tags: [], tasks: [], tracker: null, mtime: 0,
 });
 
 // ---------------------------------------------------------------- window

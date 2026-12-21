@@ -11,6 +11,7 @@
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import { isWithin } from "./taskStore";
 import { attachTrackers, pointedNote } from "./ticketLinks";
+import { parseEstimate, timeTag } from "./zoho";
 import type { HomePageSettings } from "./settings";
 import type { Priority, Task, Ticket } from "./types";
 
@@ -18,6 +19,8 @@ import type { Priority, Task, Ticket } from "./types";
 const STATUS_KEYS = ["status", "state", "ticket-status"];
 const BRANCH_KEYS = ["branch", "git_branch", "git-branch"];
 const PRIORITY_KEYS = ["priority", "ticket-priority"];
+const TIME_TAG_KEYS = ["zoho", "zoho_tag", "zoho-tag", "time_tag", "time-tag"];
+const ESTIMATE_KEYS = ["estimate", "estimated", "estimate_hours", "estimated_hours"];
 const DATE_KEYS = ["date", "due", "due-date", "created"];
 
 const PRIORITY_WORDS: Record<string, Priority> = {
@@ -99,6 +102,32 @@ export function isBacklog(flag: unknown, status: string | null): boolean {
 		if (word === "false" || word === "no") return false;
 	}
 	return status !== null && BACKLOG_WORDS.test(status);
+}
+
+/**
+ * The codes on a ticket's `zoho:` line: one word, a comma list or a YAML
+ * list. A `#` in front is dropped, though YAML reads a bare `#pto` as a
+ * comment, so the line is best written without one.
+ */
+export function timeTagsFrom(fm: Record<string, unknown>): string[] {
+	for (const key of TIME_TAG_KEYS) {
+		const tags = toStringArray(
+			typeof fm[key] === "number" ? String(fm[key]) : fm[key],
+		)
+			.map(timeTag)
+			.filter(Boolean);
+		if (tags.length > 0) return [...new Set(tags)];
+	}
+	return [];
+}
+
+/** The first estimate line that makes sense, in minutes. */
+export function estimateFrom(fm: Record<string, unknown>): number | null {
+	for (const key of ESTIMATE_KEYS) {
+		const minutes = parseEstimate(fm[key]);
+		if (minutes !== null) return minutes;
+	}
+	return null;
 }
 
 /** Every markdown note in a folder, subfolders included. */
@@ -246,6 +275,9 @@ export class TicketStore {
 			waiting: waitingReason(fm, status?.trim() || null),
 			priority,
 			branch: firstString(fm, BRANCH_KEYS)?.trim() || null,
+			timeTags: timeTagsFrom(fm),
+			estimate: estimateFrom(fm),
+			time: null,
 			date: date ?? null,
 			tags: [...new Set(tags)],
 			tasks: [],
@@ -326,6 +358,8 @@ export class TicketStore {
 			"status: open",
 			"priority: medium",
 			"branch:",
+			"zoho:",
+			"estimate:",
 			`date: ${today}`,
 			"tags:",
 			"  - ticket",

@@ -1068,6 +1068,23 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* Time logged in Zoho. Clicking copies the ticket's tag. */
+.hptp-chip-time {
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+
+.hptp-chip-time:hover {
+	color: var(--text-normal);
+}
+
+.hptp-time-note {
+	margin-top: 8px;
+	color: var(--text-muted);
+	font-size: 0.84em;
+	font-variant-numeric: tabular-nums;
+}
+
 .hptp-ticket-tasks {
 	margin-top: 8px;
 	padding-top: 7px;

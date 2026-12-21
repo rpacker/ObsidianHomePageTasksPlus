@@ -1,6 +1,6 @@
 /** "Active tickets": one card per ticket, with its open task count. */
 
-import { setIcon } from "obsidian";
+import { Notice, setIcon } from "obsidian";
 import { renderCard, renderEmpty } from "../ui/card";
 import { renderTaskItem } from "../ui/taskItem";
 import { setDoneIcon } from "../ui/doneIcon";
@@ -11,6 +11,7 @@ import type { SectionContext } from "./context";
 import { completionDate, isTicketDone } from "../ticketLinks";
 import { BACKLOG_WORDS } from "../ticketStore";
 import type { Ticket } from "../types";
+import { cardTime, ticketTags, weekLine } from "../zoho";
 
 export function renderTickets(parent: HTMLElement, ctx: SectionContext): void {
 	const tickets = ctx.data.tickets;
@@ -66,6 +67,38 @@ export function renderTickets(parent: HTMLElement, ctx: SectionContext): void {
 		tickets: parked,
 		show: `Show ${parked.length} in the backlog`,
 		hide: "Hide the backlog",
+	});
+
+	// The week's time from Zoho, and how much of it has no ticket yet.
+	const week = ctx.data.time ? weekLine(ctx.data.time) : "";
+	if (week) card.body.createDiv({ cls: "hptp-time-note", text: week });
+}
+
+/**
+ * The time logged against a ticket in Zoho, with the tag that counts toward
+ * it. Clicking copies the tag, ready to paste into a time entry's notes.
+ */
+function renderTimeChip(
+	meta: HTMLElement,
+	ctx: SectionContext,
+	ticket: Ticket,
+): void {
+	const label = cardTime(ticket, ctx.settings.showTimeLeft);
+	if (!label) return;
+
+	const tag = `#${ticketTags(ticket)[0]}`;
+	const chip = meta.createSpan({ cls: "hptp-chip hptp-chip-time" });
+	setIcon(chip.createSpan({ cls: "hptp-chip-icon" }), "clock");
+	chip.createSpan({ text: label });
+	chip.setAttribute(
+		"title",
+		`Time logged in Zoho. Put ${tag} in a time entry's notes to count it here. Click to copy the tag.`,
+	);
+	chip.addEventListener("click", (ev) => {
+		ev.stopPropagation();
+		void navigator.clipboard
+			.writeText(tag)
+			.then(() => new Notice(`Copied ${tag}`));
 	});
 }
 
@@ -198,6 +231,7 @@ function renderTicketCard(
 				? `all ${ticket.tasks.length} done`
 				: "no tasks",
 	);
+	renderTimeChip(meta, ctx, ticket);
 
 	if (open.length === 0) return;
 

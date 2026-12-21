@@ -220,6 +220,90 @@ The button writes `backlog: true` to the ticket note's frontmatter, and
 `on hold` or `deferred` counts too. The ticket's tasks still show in the task
 sections.
 
+### Time from Zoho
+
+If you log your hours in Zoho Books, the plugin adds them up per ticket. Each
+ticket card gets a chip, and a line under the cards gives the week so far:
+
+```
+#pto · 4h 30m this week · 14h 30m total
+Zoho this week: 13h 15m logged, 3h 30m of it with no tag.
+```
+
+**Tagging.** A time entry counts toward a ticket when its notes carry the
+ticket's tag. Give the ticket a short code in its frontmatter, with no `#`:
+
+```yaml
+zoho: pto
+```
+
+and write `#pto` anywhere in the entry's notes in Zoho. Click the chip to copy
+the tag. A list (`zoho: [pto, timeoff]`) gives a ticket more than one.
+
+| What the entry has | Where its time goes |
+| --- | --- |
+| `#pto` in the notes | The ticket with `zoho: pto` |
+| A ticket's name with dashes, e.g. `#rp1` or `#pto-time-off` | That ticket, with no `zoho:` line needed |
+| No tag, and a Zoho task named after a ticket or its code | That ticket |
+| A general tag, e.g. `#server` | That tag: work that belongs to no ticket |
+| No tag, and a Zoho task with a general tag as a word of its name, e.g. "Curare Meeting" | That general tag (`#meeting`) |
+| Two known tags | Split evenly between them |
+| Any other tag | Named as an unknown tag, so a typo shows |
+| None of these | "No tag" |
+
+**General tags** are for work that is nobody's ticket: adding log rotation to
+the server, a meeting, the weekly update. They are `#server`, `#meeting` and
+`#admin` unless you change the list in the settings.
+
+"This week" is Monday to today on the home page, and the review's own days in
+the [weekly review](#weekly-review). Totals count every tagged entry, billed
+or not.
+
+**In the weekly review** the hours are in the part you send, under **Time this
+week**:
+
+```
+- **PTO time off**: 4h 30m this week, 14h 30m in total.
+- **Server upkeep**: 2h this week.
+- **Meetings**: 1h this week.
+- **Other work**: 1h 15m this week.
+- **Total**: 8h 45m this week.
+```
+
+A ticket shows the week and all the time it has taken. General work shows the
+week only: it never ends, so a running total would say nothing. A general tag
+is written in words there (`server` is "Server upkeep", `on-call` is "On
+call"). **Other work** is time with no tag, or with a tag nothing answers to.
+Your [notes to self](#notes-to-self) keep their own list, by tag, with what is
+left out above: which tags are unknown, how much has no tag, and what is left
+of each estimate.
+
+**Estimates.** Add `estimate: 20` to a ticket (hours; `1h 30m` and `90m` also
+work) and turn on **Show estimated time left**. The chip then ends with
+`25h 30m left`, or `4h 30m over`.
+
+**Setting it up.** The plugin reads a file outside the vault,
+`~/.config/zoho.env` unless you name another:
+
+```
+ZOHO_CLIENT_ID=…
+ZOHO_CLIENT_SECRET=…
+ZOHO_REFRESH_TOKEN=…
+ZOHO_ORG_ID=…
+```
+
+Make the first three with a Self Client at <https://api-console.zoho.com>,
+scope `ZohoBooks.projects.READ`. The organisation ID is in Zoho Books under
+Settings → Organization Profile. The file stays out of the vault so the keys
+do not sync with it; nothing secret is kept in the plugin's settings. With no
+such file the feature stays silent.
+
+Zoho is only read, never written: one sign-in call and the list of time
+entries. That happens when the home page opens, at most every 30 minutes after
+that, when the weekly review is written, and when you run **Read time from
+Zoho now**. If your Zoho organisation holds other clients' projects, name
+yours under **Only this project**. Desktop only.
+
 ## Daily notes
 
 The **New daily note** button creates today's note in the configured folder
@@ -274,6 +358,7 @@ in the [notes to self](#notes-to-self).
 | **Still to do** | Tickets with work left and nothing ticked in the window |
 | **Blocked or waiting** | Tickets and tasks that wait on someone, with the reason |
 | **On hold** | Tickets in the [backlog](#backlog) |
+| **Time this week** | With [time from Zoho](#time-from-zoho) set up: hours per ticket, this week and in total, then general work, this week only |
 
 Tickets are in order of priority, then due date. A due date that has passed
 is marked "(overdue)".
@@ -337,6 +422,9 @@ branch that could not be checked, a ticket whose steps are all ticked but is sti
 in the task list, and each repository's branch and uncommitted files. Under
 **Pending** it lists finished tickets that still have steps open, whenever
 they were finished, with the day and the number of steps. Under
+**Time (from Zoho)** it gives the hours logged per ticket, when
+[that is set up](#time-from-zoho): "PTO time off: 4h 30m this week, 14h 30m
+in total." Under
 **Step counts** it gives the numbers the update leaves out, one line per piece
 of work: "PTO time off: 27 of 48 steps done, 11 this week." Under **Code** it
 lists the commit subjects from each repository you name, without hashes;
@@ -381,6 +469,12 @@ Periodic Notes import.
 **Weekly review** — the folder reviews are saved in, how many days they cover,
 and the code repositories to read, one full path per line.
 
+**Time from Zoho** — on or off, the credentials file, the data centre, an
+optional project to keep to, the general tags, and whether to show estimated
+time left. **Read
+now** reads Zoho again and says what came of it. See
+[Time from Zoho](#time-from-zoho).
+
 ## Commands
 
 All available from the command palette, and bindable to hotkeys:
@@ -391,6 +485,7 @@ All available from the command palette, and bindable to hotkeys:
 - Open today's daily note
 - Summarise today into the daily note
 - Write the weekly review
+- Read time from Zoho now
 - New ticket
 - Refresh home page
 
@@ -434,6 +529,7 @@ src/
   summary.ts         summary prompt and the local fallback summary
   weeklyReview.ts    weekly review: ticket states, finished work, the note
   git.ts             reads commits from local repositories
+  zoho.ts            time logged in Zoho Books, shared out between tickets
   homeData.ts        the snapshot both the view and the summary are built from
   groups.ts          task groups: folders to groups, tasks to group blocks
   dates.ts           local-time date helpers

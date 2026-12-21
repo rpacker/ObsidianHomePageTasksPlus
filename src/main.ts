@@ -13,10 +13,11 @@ import {
 	WorkspaceLeaf,
 	debounce,
 	normalizePath,
+	requestUrl,
 } from "obsidian";
 import { ClaudeService } from "./claude";
 import { DailyNotesService } from "./dailyNotes";
-import { todayISO } from "./dates";
+import { startOfWeek, todayISO } from "./dates";
 import {
 	collectBranchStates,
 	collectRepoActivity,
@@ -45,7 +46,16 @@ import {
 	buildReviewPrompt,
 	reviewHeadline,
 	reviewWindow,
+	type ReviewTime,
 } from "./weeklyReview";
+import {
+	ZohoTime,
+	allotTime,
+	attachTime,
+	describeState,
+	nodeFileReader,
+	type TimeReport,
+} from "./zoho";
 import { HOME_VIEW_TYPE, HomeView } from "./view";
 import type { Priority, Ticket } from "./types";
 
@@ -56,6 +66,7 @@ export default class HomePagePlugin extends Plugin {
 	tickets!: TicketStore;
 	dailyNotes!: DailyNotesService;
 	claude!: ClaudeService;
+	zoho!: ZohoTime;
 
 	/** True while a weekly review is being built, so a second click waits. */
 	private reviewRunning = false;
@@ -87,6 +98,23 @@ export default class HomePagePlugin extends Plugin {
 		this.tickets = new TicketStore(this.app, getSettings);
 		this.dailyNotes = new DailyNotesService(this.app, getSettings);
 		this.claude = new ClaudeService(this.app, getSettings);
+
+		const readFile = nodeFileReader();
+		this.zoho = new ZohoTime({
+			settings: getSettings,
+			// Any HTTP status resolves; only a dead connection rejects.
+			http: async (req) => {
+				const res = await requestUrl({ ...req, throw: false });
+				let json: unknown = null;
+				try {
+					json = res.json;
+				} catch {
+					// Not JSON: the status says what happened.
+				}
+				return { status: res.status, json };
+			},
+			readFile: (path) => readFile(expandHome(path)),
+		});
 
 		this.registerView(
 			HOME_VIEW_TYPE,
@@ -164,10 +192,34 @@ export default class HomePagePlugin extends Plugin {
 		const tasks = await this.tasks.all();
 		const tickets = this.tickets.all(tasks);
 		this.warnOpenSteps(tickets);
+		const today = todayISO();
+		const time = this.zohoTime(tickets, today);
 		const notes = await this.dailyNotes.recent(
 			this.settings.dailyNoteCount,
 		);
-		return buildHomeData(tasks, tickets, notes, this.settings, todayISO());
+		return buildHomeData(tasks, tickets, notes, this.settings, today, time);
+	}
+
+	/**
+	 * Put the time logged in Zoho on the tickets, Monday to today counting as
+	 * this week. Uses what was last read, and reads again in the background
+	 * when that has gone stale; the page is redrawn once it comes in.
+	 */
+	private zohoTime(tickets: Ticket[], today: string): TimeReport | null {
+		void this.zoho.refresh().then((changed) => {
+			if (changed) this.scheduleRefresh();
+		});
+		const entries = this.zoho.entries();
+		if (!entries) return null;
+		const report = allotTime(
+			entries,
+			tickets,
+			startOfWeek(today),
+			today,
+			this.settings.zohoGeneralTags,
+		);
+		attachTime(tickets, report);
+		return report;
 	}
 
 	// ------------------------------------------------- open-checkbox warning
@@ -228,6 +280,16 @@ export default class HomePagePlugin extends Plugin {
 			id: "open-home-page",
 			name: "Open home page",
 			callback: () => void this.openHomePage(),
+		});
+
+		this.addCommand({
+			id: "read-zoho-time",
+			name: "Read time from Zoho now",
+			callback: async () => {
+				await this.zoho.refresh(true);
+				new Notice(`Zoho time: ${describeState(this.zoho.state)}`, 8000);
+				this.refreshViews();
+			},
 		});
 
 		this.addCommand({
@@ -433,6 +495,35 @@ export default class HomePagePlugin extends Plugin {
 				[...new Set(tickets.flatMap((t) => (t.branch ? [t.branch] : [])))],
 			);
 
+			// The week's hours, for the notes to self. Silent when Zoho is off
+			// or was never set up; a failure is said in the note.
+			let time: ReviewTime | null = null;
+			if (this.zoho.enabled) {
+				notice.setMessage("Reading the week's time from Zoho…");
+				await this.zoho.refresh(true);
+				const state = this.zoho.state;
+				const entries = this.zoho.entries();
+				if (state.kind === "ok" && entries) {
+					time = {
+						report: allotTime(
+							entries,
+							tickets,
+							from,
+							today,
+							this.settings.zohoGeneralTags,
+						),
+						error: null,
+						showLeft: this.settings.showTimeLeft,
+					};
+				} else if (state.kind === "error") {
+					time = {
+						report: null,
+						error: state.message,
+						showLeft: this.settings.showTimeLeft,
+					};
+				}
+			}
+
 			const data = buildReviewData({
 				today,
 				days,
@@ -440,6 +531,7 @@ export default class HomePagePlugin extends Plugin {
 				tickets,
 				repos,
 				branches,
+				time,
 				inboxPath: this.tasks.inboxPath(),
 				dailyFolder: this.settings.dailyNoteFolder,
 			});

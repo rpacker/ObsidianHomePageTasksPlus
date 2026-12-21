@@ -100,6 +100,18 @@ export interface Ticket {
 	 * weekly review calls the ticket done once that branch is merged.
 	 */
 	branch: string | null;
+	/**
+	 * Codes that tie Zoho time entries to the ticket: `zoho: pto` in
+	 * frontmatter, matched by `#pto` in an entry's notes. Without the `#`.
+	 */
+	timeTags: string[];
+	/** Estimated minutes of work: `estimate: 20` (hours) in frontmatter. */
+	estimate: number | null;
+	/**
+	 * Minutes logged in Zoho, this week and ever. Null until the time has
+	 * been read, and always null with Zoho switched off.
+	 */
+	time: { week: number; total: number } | null;
 	/** ISO date pulled from frontmatter or a `Date:` line. */
 	date: string | null;
 	tags: string[];

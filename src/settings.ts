@@ -22,6 +22,7 @@ import {
 } from "./groups";
 import { isClosed } from "./homeData";
 import type HomePagePlugin from "./main";
+import { DATA_CENTERS, dataCenter, describeState, generalTags } from "./zoho";
 import { TASK_SORTS, type TaskGroupConfig, type TaskSort } from "./types";
 
 /** Identifiers for the toggleable/reorderable home page sections. */
@@ -129,6 +130,25 @@ export interface HomePageSettings {
 	reviewDays: number;
 	/** Absolute paths of git repositories whose commits the review lists. */
 	reviewRepoPaths: string[];
+
+	/**
+	 * Read time entries from Zoho Books. On by default, and silent until the
+	 * credentials file exists.
+	 */
+	zohoEnabled: boolean;
+	/** A file outside the vault that holds the `ZOHO_*` credentials. */
+	zohoEnvPath: string;
+	/** Zoho's data centre: one of `DATA_CENTERS`. */
+	zohoDataCenter: string;
+	/** Count only entries of this project or customer. Empty counts all. */
+	zohoProject: string;
+	/**
+	 * Tags for work that belongs to no ticket, such as server upkeep. Without
+	 * the `#`. Any other tag that no ticket has is reported as unknown.
+	 */
+	zohoGeneralTags: string[];
+	/** Show what is left of a ticket's `estimate:`. */
+	showTimeLeft: boolean;
 }
 
 export const DEFAULT_SETTINGS: HomePageSettings = {
@@ -174,6 +194,13 @@ export const DEFAULT_SETTINGS: HomePageSettings = {
 	reviewFolder: "Weekly Reviews",
 	reviewDays: 7,
 	reviewRepoPaths: [],
+
+	zohoEnabled: true,
+	zohoEnvPath: "~/.config/zoho.env",
+	zohoDataCenter: "com",
+	zohoProject: "",
+	zohoGeneralTags: ["server", "meeting", "admin"],
+	showTimeLeft: false,
 };
 
 /** Parse a comma or newline separated folder list into clean paths. */
@@ -252,6 +279,20 @@ export function mergeSettings(stored: unknown): HomePageSettings {
 	if (typeof merged.reviewFolder !== "string") {
 		merged.reviewFolder = DEFAULT_SETTINGS.reviewFolder;
 	}
+
+	merged.zohoEnabled = data.zohoEnabled !== false;
+	merged.zohoEnvPath =
+		typeof data.zohoEnvPath === "string" && data.zohoEnvPath.trim()
+			? data.zohoEnvPath.trim()
+			: DEFAULT_SETTINGS.zohoEnvPath;
+	// Decides where the credentials are sent, so only a known one is kept.
+	merged.zohoDataCenter = dataCenter(data.zohoDataCenter);
+	merged.zohoProject =
+		typeof data.zohoProject === "string" ? data.zohoProject : "";
+	merged.zohoGeneralTags = Array.isArray(data.zohoGeneralTags)
+		? generalTags(data.zohoGeneralTags)
+		: [...DEFAULT_SETTINGS.zohoGeneralTags];
+	merged.showTimeLeft = data.showTimeLeft === true;
 	return merged;
 }
 
@@ -274,6 +315,7 @@ export class HomePageSettingTab extends PluginSettingTab {
 		this.renderDailyNotes(containerEl);
 		this.renderAI(containerEl);
 		this.renderReview(containerEl);
+		this.renderZoho(containerEl);
 	}
 
 	/** Persist and refresh any open home page view. */
@@ -702,6 +744,120 @@ export class HomePageSettingTab extends PluginSettingTab {
 						this.plugin.settings.warnOpenSteps = v;
 						await this.save(false);
 					}),
+			);
+	}
+
+	private renderZoho(root: HTMLElement): void {
+		const zoho = this.plugin.zoho;
+		new Setting(root).setName("Time from Zoho").setHeading();
+		root.createEl("p", {
+			cls: "hptp-settings-hint",
+			text: "Reads the time you log in Zoho Books and adds it up per ticket: on the ticket cards, and in the weekly review, where each ticket shows its hours for the week and in total. Put a ticket's tag in a time entry's notes to count it: '#pto' for a ticket with 'zoho: pto' in its frontmatter. Work that belongs to no ticket goes under a general tag, such as '#server'. Nothing is ever written to Zoho.",
+		});
+
+		// Re-read with the new setting, then show what came of it.
+		const reread = async (): Promise<void> => {
+			zoho.reset();
+			await this.save(false);
+			await zoho.refresh(true);
+			status.setDesc(describeState(zoho.state));
+			this.plugin.refreshViews();
+		};
+
+		new Setting(root)
+			.setName("Get time from Zoho")
+			.setDesc("Off: no call is made to Zoho and no time is shown.")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.zohoEnabled).onChange(async (v) => {
+					this.plugin.settings.zohoEnabled = v;
+					await reread();
+				}),
+			);
+
+		const status = new Setting(root)
+			.setName("Last reading")
+			.setDesc(describeState(zoho.state))
+			.addButton((b) =>
+				b.setButtonText("Read now").onClick(async () => {
+					b.setDisabled(true);
+					status.setDesc("Reading…");
+					await zoho.refresh(true);
+					status.setDesc(describeState(zoho.state));
+					this.plugin.refreshViews();
+					b.setDisabled(false);
+				}),
+			);
+
+		new Setting(root)
+			.setName("Credentials file")
+			.setDesc(
+				"A file on this computer, outside the vault, with ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN and ZOHO_ORG_ID, one 'NAME=value' per line. Kept out of the vault so the keys do not sync with it. The scope ZohoBooks.projects.READ is enough.",
+			)
+			.addText((t) => {
+				t.setPlaceholder("~/.config/zoho.env").setValue(
+					this.plugin.settings.zohoEnvPath,
+				);
+				// On leaving the box, not per keystroke: each change reads Zoho.
+				t.inputEl.addEventListener("change", () => {
+					this.plugin.settings.zohoEnvPath =
+						t.getValue().trim() || "~/.config/zoho.env";
+					void reread();
+				});
+			});
+
+		new Setting(root)
+			.setName("Data centre")
+			.setDesc("Where your Zoho account lives: the ending of the address you sign in at.")
+			.addDropdown((d) => {
+				for (const [value, label] of Object.entries(DATA_CENTERS)) {
+					d.addOption(value, label);
+				}
+				d.setValue(this.plugin.settings.zohoDataCenter).onChange(async (v) => {
+					this.plugin.settings.zohoDataCenter = dataCenter(v);
+					await reread();
+				});
+			});
+
+		new Setting(root)
+			.setName("Only this project")
+			.setDesc(
+				"Count only time entries whose project or customer name contains this. Leave empty to count everything in the Zoho organisation.",
+			)
+			.addText((t) =>
+				t
+					.setPlaceholder("All projects")
+					.setValue(this.plugin.settings.zohoProject)
+					.onChange(async (v) => {
+						this.plugin.settings.zohoProject = v.trim();
+						await this.save();
+					}),
+			);
+
+		new Setting(root)
+			.setName("General tags")
+			.setDesc(
+				"Tags for work that belongs to no ticket, such as server upkeep or meetings. Separate them with commas, without the #. Time under any other tag that no ticket has is reported as an unknown tag, so a typo shows.",
+			)
+			.addText((t) =>
+				t
+					.setPlaceholder("server, meeting, admin")
+					.setValue(this.plugin.settings.zohoGeneralTags.join(", "))
+					.onChange(async (v) => {
+						this.plugin.settings.zohoGeneralTags = generalTags(v);
+						await this.save();
+					}),
+			);
+
+		new Setting(root)
+			.setName("Show estimated time left")
+			.setDesc(
+				"For a ticket with an 'estimate:' line in its frontmatter (hours, such as 20 or 1h 30m), show what is left of it after the time logged.",
+			)
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.showTimeLeft).onChange(async (v) => {
+					this.plugin.settings.showTimeLeft = v;
+					await this.save();
+				}),
 			);
 	}
 

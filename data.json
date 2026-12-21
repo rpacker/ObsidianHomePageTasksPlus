@@ -66,16 +66,28 @@
   "byDateShowCompleted": false,
   "maxPerGroup": 25,
   "openOnStartup": true,
+  "warnOpenSteps": true,
   "addCreatedDate": true,
   "aiEnabled": true,
   "claudePath": "claude",
   "claudeModel": "",
-  "claudeTimeoutSeconds": 180,
+  "claudeTimeoutSeconds": 345,
   "summaryHeading": "## Daily Summary",
   "summaryExtraInstructions": "",
   "reviewFolder": "Weekly Reviews",
   "reviewDays": 7,
   "reviewRepoPaths": [
     "/home/robert/code/CurareRMS"
-  ]
+  ],
+  "zohoEnabled": true,
+  "zohoEnvPath": "~/.config/zoho.env",
+  "zohoDataCenter": "com",
+  "zohoProject": "Curare Physician Recruiting",
+  "zohoGeneralTags": [
+    "server",
+    "meeting",
+    "admin",
+    "wordpress"
+  ],
+  "showTimeLeft": false
 }

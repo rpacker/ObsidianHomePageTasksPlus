@@ -30,6 +30,7 @@ import {
 	ticketScope,
 } from "./ticketLinks";
 import { BACKLOG_WORDS } from "./ticketStore";
+import { formatMinutes, generalLabel, leftOf, type TimeReport } from "./zoho";
 
 export { completionDate };
 import { PRIORITY_ORDER, type Priority, type Task, type Ticket } from "./types";
@@ -505,6 +506,17 @@ export interface ReviewData {
 	blockedTasks: { task: Task; text: string }[];
 	/** Every task ticked inside the window, ticket steps included. */
 	completedCount: number;
+	/** Time logged in Zoho. Null when that is switched off or not set up. */
+	time: ReviewTime | null;
+}
+
+/** The week's time from Zoho, or why there is none. For the owner only. */
+export interface ReviewTime {
+	/** Null when Zoho could not be read. */
+	report: TimeReport | null;
+	error: string | null;
+	/** Also say what is left of each ticket's estimate. */
+	showLeft: boolean;
 }
 
 /**
@@ -533,6 +545,8 @@ export function buildReviewData(input: {
 	inboxPath?: string | null;
 	/** The daily notes folder, treated the same way. */
 	dailyFolder?: string | null;
+	/** Time logged in Zoho for the same window, when that is switched on. */
+	time?: ReviewTime | null;
 }): ReviewData {
 	const { from, to } = reviewWindow(input.today, input.days);
 	const completed = completedBetween(input.tasks, from, to);
@@ -561,6 +575,7 @@ export function buildReviewData(input: {
 			.filter((task) => !claimed.has(task) && isWaitingTask(task))
 			.map((task) => ({ task, text: reviewText(task) })),
 		completedCount: completed.length,
+		time: input.time ?? null,
 	};
 }
 
@@ -923,6 +938,91 @@ export function pendingNotes(data: ReviewData): string[] {
 }
 
 /**
+ * The week's hours, for the people the update is sent to.
+ *
+ * A ticket shows this week's time and all the time it has taken. General work
+ * (meetings, server upkeep) shows this week's only: it never ends, so a
+ * running total would say nothing. Time with no tag, or with a tag nothing
+ * answers to, is "Other work", so the lines add up to the total.
+ *
+ * Empty when Zoho is off, could not be read, or holds nothing for these days.
+ */
+export function timeSection(data: ReviewData): string[] {
+	const report = data.time?.report;
+	if (!report || report.all.week === 0) return [];
+
+	const lines: string[] = [];
+	for (const { ticket, time } of report.rows) {
+		if (time.week === 0) continue;
+		lines.push(
+			`- ${ticketName(ticket)}: ${formatMinutes(time.week)} this week, ${formatMinutes(time.total)} in total.`,
+		);
+	}
+	for (const { tag, time } of report.general) {
+		if (time.week === 0) continue;
+		lines.push(
+			`- **${escapeText(generalLabel(tag))}**: ${formatMinutes(time.week)} this week.`,
+		);
+	}
+	const other =
+		report.untagged.week +
+		report.unknown.reduce((sum, item) => sum + item.time.week, 0);
+	// On its own, "Other work" would only repeat the total under it.
+	if (other > 0 && lines.length > 0) {
+		lines.push(`- **Other work**: ${formatMinutes(other)} this week.`);
+	}
+	lines.push(`- **Total**: ${formatMinutes(report.all.week)} this week.`);
+	return ["## Time this week", "", ...lines, ""];
+}
+
+/**
+ * The time logged in Zoho this week, tag by tag, with what the sent part
+ * leaves out: tags nothing answers to, time with no tag, and what is left of
+ * an estimate. For the note's owner.
+ */
+export function timeNotes(data: ReviewData): string[] {
+	const time = data.time;
+	if (!time) return [];
+	const report = time.report;
+	if (!report) {
+		return [escapeText(`Could not be read. ${time.error ?? "No reason was given."}`)];
+	}
+	if (report.all.week === 0) return ["Nothing is logged for these days."];
+
+	const notes: string[] = [];
+	for (const { ticket, time: spent } of report.rows) {
+		if (spent.week === 0) continue;
+		const left = time.showLeft ? leftOf(ticket.estimate, spent.total) : "";
+		notes.push(
+			`${ticket.key}: ${formatMinutes(spent.week)} this week, ${formatMinutes(spent.total)} in total${left ? `, ${left}` : ""}.`,
+		);
+	}
+	// Work that belongs to no ticket, under its own general tag.
+	for (const { tag, time: spent } of report.general) {
+		if (spent.week === 0) continue;
+		notes.push(
+			`#${tag}: ${formatMinutes(spent.week)} this week, ${formatMinutes(spent.total)} in total.`,
+		);
+	}
+	for (const { tag, time: spent } of report.unknown) {
+		if (spent.week === 0) continue;
+		notes.push(
+			`#${tag}: ${formatMinutes(spent.week)} this week. Not a known tag: no ticket has it, and it is not one of the general tags.`,
+		);
+	}
+	if (report.untagged.week > 0) {
+		notes.push(`Not tagged: ${formatMinutes(report.untagged.week)}.`);
+	}
+	notes.push(`All time logged this week: ${formatMinutes(report.all.week)}.`);
+	if (report.shared > 0) {
+		notes.push(
+			`${plural(report.shared, "entry carries", "entries carry")} more than one tag, so the time is split evenly between them.`,
+		);
+	}
+	return notes.map(escapeText);
+}
+
+/**
  * The step counts behind "about half done", one line per piece of work. For
  * the note's owner: the people it is sent to never see a step.
  */
@@ -969,6 +1069,7 @@ export function buildReviewNote(
 		lines.push("## Summary", "", summary.trim(), "");
 	}
 	lines.push("## Details", "", "*The same week, item by item.*", "", buildReviewBody(data), "");
+	lines.push(...timeSection(data));
 	lines.push(
 		"%%",
 		"Notes to self. Obsidian leaves this block out of Reading view and PDF export, so send the update from one of those.",
@@ -984,6 +1085,10 @@ export function buildReviewNote(
 			"",
 			...pending.map((note) => `- ${note}`),
 		);
+	}
+	const hours = timeNotes(data);
+	if (hours.length > 0) {
+		lines.push("", "Time (from Zoho):", "", ...hours.map((note) => `- ${note}`));
 	}
 	const counts = stepNotes(data);
 	if (counts.length > 0) {
