@@ -11,7 +11,8 @@ import type { SectionContext } from "./context";
 import { completionDate, isTicketDone } from "../ticketLinks";
 import { BACKLOG_WORDS } from "../ticketStore";
 import type { Ticket } from "../types";
-import { cardTime, ticketTags, weekLine } from "../zoho";
+import { cardTime, ticketTags, weekLine } from "../timeLog";
+import { timerOn } from "../hobozoho";
 
 export function renderTickets(parent: HTMLElement, ctx: SectionContext): void {
 	const tickets = ctx.data.tickets;
@@ -69,13 +70,17 @@ export function renderTickets(parent: HTMLElement, ctx: SectionContext): void {
 		hide: "Hide the backlog",
 	});
 
-	// The week's time from Zoho, and how much of it has no ticket yet.
-	const week = ctx.data.time ? weekLine(ctx.data.time) : "";
+	// The week's time, how much of it has no ticket yet, and what to bill.
+	const hobo = ctx.data.hobo;
+	const week = ctx.data.time ? weekLine(ctx.data.time, hobo?.unbilled) : "";
 	if (week) card.body.createDiv({ cls: "hptp-time-note", text: week });
+	if (hobo?.problem) {
+		card.body.createDiv({ cls: "hptp-time-note", text: hobo.problem });
+	}
 }
 
 /**
- * The time logged against a ticket in Zoho, with the tag that counts toward
+ * The time logged against a ticket in HoboZoho, with the tag that counts toward
  * it. Clicking copies the tag, ready to paste into a time entry's notes.
  */
 function renderTimeChip(
@@ -92,7 +97,7 @@ function renderTimeChip(
 	chip.createSpan({ text: label });
 	chip.setAttribute(
 		"title",
-		`Time logged in Zoho. Put ${tag} in a time entry's notes to count it here. Click to copy the tag.`,
+		`Time logged in HoboZoho. Pick the ticket there, or put ${tag} in the notes, to count it here. Click to copy the tag.`,
 	);
 	chip.addEventListener("click", (ev) => {
 		ev.stopPropagation();
@@ -190,6 +195,22 @@ function renderTicketCard(
 		ev.stopPropagation();
 		void ctx.addTask({ ticket });
 	});
+
+	// Last, so it stays in the corner: the others only show on hover.
+	if (ctx.data.hobo) {
+		const running = timerOn(ctx.data.hobo.timer, ticket);
+		const label = running ? "Stop the timer" : `Start a timer on ${ticket.key}`;
+		const button = actions.createEl("button", {
+			cls: `hptp-icon-button hptp-timer-button${running ? " hptp-timer-on" : ""}`,
+			attr: { "aria-label": label, title: label },
+		});
+		setIcon(button, running ? "square" : "play");
+		button.addEventListener("click", (ev) => {
+			ev.stopPropagation();
+			if (running) ctx.plugin.stopTimer();
+			else void ctx.plugin.startTimer(ticket);
+		});
+	}
 
 	if (ticket.title && ticket.title !== ticket.key) {
 		el.createDiv({ cls: "hptp-ticket-title", text: ticket.title });

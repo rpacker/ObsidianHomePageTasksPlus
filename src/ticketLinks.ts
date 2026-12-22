@@ -169,6 +169,17 @@ export function isTicketDone(ticket: Ticket): boolean {
 	return ticket.tracker?.status === "done";
 }
 
+/**
+ * Whether a ticket can still have time logged on it: it has open steps, as an
+ * active ticket on the home page does, or is not ticked off yet. A ticket
+ * ticked as done with steps left is still open: that is where the hours go.
+ */
+export function isOpenTicket(ticket: Ticket): boolean {
+	if (ticket.backlog) return false;
+	if (ticket.tasks.some((task) => !isClosed(task))) return true;
+	return ticket.tracker ? !isClosed(ticket.tracker) : ticket.tasks.length === 0;
+}
+
 /** Steps still open in a ticket: unticked checkboxes in its own note or folder. */
 export function openSteps(ticket: Ticket): Task[] {
 	const scope = ticketScope(ticket);

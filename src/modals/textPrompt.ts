@@ -8,6 +8,8 @@ export interface TextPromptOptions {
 	placeholder?: string;
 	initialValue?: string;
 	submitText?: string;
+	/** Accept an empty box. */
+	optional?: boolean;
 	/** Return an error message to reject the value, or null to accept it. */
 	validate?: (value: string) => string | null;
 }
@@ -66,7 +68,7 @@ export class TextPromptModal extends Modal {
 
 	private async submit(raw: string): Promise<void> {
 		const value = raw.trim();
-		if (!value) {
+		if (!value && !this.options.optional) {
 			new Notice("Enter a value first.");
 			return;
 		}

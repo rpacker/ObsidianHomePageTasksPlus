@@ -101,15 +101,15 @@ export interface Ticket {
 	 */
 	branch: string | null;
 	/**
-	 * Codes that tie Zoho time entries to the ticket: `zoho: pto` in
+	 * Codes that tie time entries to the ticket: `time_tag: pto` in
 	 * frontmatter, matched by `#pto` in an entry's notes. Without the `#`.
 	 */
 	timeTags: string[];
 	/** Estimated minutes of work: `estimate: 20` (hours) in frontmatter. */
 	estimate: number | null;
 	/**
-	 * Minutes logged in Zoho, this week and ever. Null until the time has
-	 * been read, and always null with Zoho switched off.
+	 * Minutes logged in HoboZoho, this week and ever. Null until the time
+	 * has been read, and always null with HoboZoho switched off.
 	 */
 	time: { week: number; total: number } | null;
 	/** ISO date pulled from frontmatter or a `Date:` line. */

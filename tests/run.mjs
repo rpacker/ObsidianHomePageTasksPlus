@@ -27,7 +27,8 @@ if (suites.length === 0) {
 		"data.test.ts",
 		"groups.test.ts",
 		"review.test.ts",
-		"zoho.test.ts",
+		"time.test.ts",
+		"hobozoho.test.ts",
 	);
 }
 

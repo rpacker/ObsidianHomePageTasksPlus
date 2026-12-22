@@ -14,6 +14,7 @@ import {
 	debounce,
 	normalizePath,
 	requestUrl,
+	setIcon,
 } from "obsidian";
 import { ClaudeService } from "./claude";
 import { DailyNotesService } from "./dailyNotes";
@@ -32,30 +33,33 @@ import { parseEntry } from "./quickParse";
 import {
 	DEFAULT_SETTINGS,
 	HomePageSettingTab,
+	adoptClient,
+	keepOtherVaults,
 	mergeSettings,
 	type HomePageSettings,
 } from "./settings";
 import { buildFallbackSummary, buildPrompt } from "./summary";
 import { displayText } from "./taskFormat";
 import { TaskStore } from "./taskStore";
-import { newlyDoneWithOpenSteps } from "./ticketLinks";
+import { isOpenTicket, newlyDoneWithOpenSteps } from "./ticketLinks";
 import { TicketStore } from "./ticketStore";
 import {
 	buildReviewData,
 	buildReviewNote,
 	buildReviewPrompt,
+	plainName,
 	reviewHeadline,
 	reviewWindow,
 	type ReviewTime,
 } from "./weeklyReview";
+import { HoboZoho, describeState, timerLabel } from "./hobozoho";
 import {
-	ZohoTime,
 	allotTime,
 	attachTime,
-	describeState,
-	nodeFileReader,
+	generalLabel,
+	ticketTags,
 	type TimeReport,
-} from "./zoho";
+} from "./timeLog";
 import { HOME_VIEW_TYPE, HomeView } from "./view";
 import type { Priority, Ticket } from "./types";
 
@@ -66,7 +70,10 @@ export default class HomePagePlugin extends Plugin {
 	tickets!: TicketStore;
 	dailyNotes!: DailyNotesService;
 	claude!: ClaudeService;
-	zoho!: ZohoTime;
+	hobo!: HoboZoho;
+
+	/** Shows the running timer, with a way to stop it. Hidden without one. */
+	private timerStatus!: HTMLElement;
 
 	/** True while a weekly review is being built, so a second click waits. */
 	private reviewRunning = false;
@@ -99,9 +106,16 @@ export default class HomePagePlugin extends Plugin {
 		this.dailyNotes = new DailyNotesService(this.app, getSettings);
 		this.claude = new ClaudeService(this.app, getSettings);
 
-		const readFile = nodeFileReader();
-		this.zoho = new ZohoTime({
-			settings: getSettings,
+		this.hobo = new HoboZoho({
+			settings: () => {
+				const vault = this.app.vault.getName();
+				return {
+					address: this.settings.hobozohoAddress,
+					client: this.settings.hobozohoClients[vault] ?? "",
+					project: this.settings.hobozohoProjects[vault] ?? "",
+					vault,
+				};
+			},
 			// Any HTTP status resolves; only a dead connection rejects.
 			http: async (req) => {
 				const res = await requestUrl({ ...req, throw: false });
@@ -113,8 +127,14 @@ export default class HomePagePlugin extends Plugin {
 				}
 				return { status: res.status, json };
 			},
-			readFile: (path) => readFile(expandHome(path)),
 		});
+		this.timerStatus = this.addStatusBarItem();
+		this.timerStatus.addClass("hptp-timer-status", "mod-clickable");
+		this.registerDomEvent(this.timerStatus, "click", () => this.stopTimer());
+		this.drawTimer();
+		this.registerInterval(window.setInterval(() => this.drawTimer(), 15 * 1000));
+		// Time may have been logged in HoboZoho while Obsidian was behind it.
+		this.registerDomEvent(window, "focus", () => void this.readTime());
 
 		this.registerView(
 			HOME_VIEW_TYPE,
@@ -148,9 +168,13 @@ export default class HomePagePlugin extends Plugin {
 
 	async loadSettings(): Promise<void> {
 		this.settings = mergeSettings(await this.loadData());
+		if (adoptClient(this.settings, this.app.vault.getName())) await this.saveSettings();
 	}
 
 	async saveSettings(): Promise<void> {
+		// Another vault may share this file and have picked its client since.
+		const stored = mergeSettings(await this.loadData());
+		keepOtherVaults(this.settings, stored, this.app.vault.getName());
 		await this.saveData(this.settings);
 	}
 
@@ -193,33 +217,112 @@ export default class HomePagePlugin extends Plugin {
 		const tickets = this.tickets.all(tasks);
 		this.warnOpenSteps(tickets);
 		const today = todayISO();
-		const time = this.zohoTime(tickets, today);
+		const time = this.loggedTime(tickets, today);
 		const notes = await this.dailyNotes.recent(
 			this.settings.dailyNoteCount,
 		);
-		return buildHomeData(tasks, tickets, notes, this.settings, today, time);
+		return buildHomeData(tasks, tickets, notes, this.settings, today, time, this.hobo.enabled ? {
+			timer: this.hobo.log?.timer ?? null,
+			unbilled: this.hobo.log?.unbilled ?? null,
+			problem: this.hobo.problem,
+		} : null);
 	}
 
 	/**
-	 * Put the time logged in Zoho on the tickets, Monday to today counting as
-	 * this week. Uses what was last read, and reads again in the background
-	 * when that has gone stale; the page is redrawn once it comes in.
+	 * Put the time logged in HoboZoho on the tickets, Monday to today counting
+	 * as this week. Uses what was last read, and reads again in the background
+	 * when that has gone stale; the page is redrawn if anything came of it.
 	 */
-	private zohoTime(tickets: Ticket[], today: string): TimeReport | null {
-		void this.zoho.refresh().then((changed) => {
-			if (changed) this.scheduleRefresh();
-		});
-		const entries = this.zoho.entries();
-		if (!entries) return null;
-		const report = allotTime(
-			entries,
-			tickets,
-			startOfWeek(today),
-			today,
-			this.settings.zohoGeneralTags,
-		);
-		attachTime(tickets, report);
+	private loggedTime(tickets: Ticket[], today: string): TimeReport | null {
+		this.offerTickets(tickets);
+		void this.readTime(false);
+		const report = this.timeReport(tickets, startOfWeek(today), today);
+		if (report) attachTime(tickets, report);
 		return report;
+	}
+
+	/** The last reading, shared out between tickets. */
+	private timeReport(tickets: Ticket[], from: string, to: string): TimeReport | null {
+		const log = this.hobo.log;
+		if (!log) return null;
+		return allotTime(log.entries, tickets, from, to, this.settings.timeGeneralTags);
+	}
+
+	/** Hand HoboZoho the tickets, so time can be logged against them there. */
+	private offerTickets(tickets: Ticket[]): void {
+		this.hobo.setTickets({
+			tickets: tickets.map((ticket) => ({
+				path: ticket.notePath,
+				name: plainName(ticket),
+				tags: ticketTags(ticket),
+				open: isOpenTicket(ticket),
+			})),
+			general: this.settings.timeGeneralTags.map((tag) => ({ tag, name: generalLabel(tag) })),
+		});
+	}
+
+	/** Read HoboZoho again, and redraw if something changed. Never throws. */
+	async readTime(force = true): Promise<void> {
+		const changed = await this.hobo.refresh(force);
+		this.drawTimer();
+		if (changed) this.refreshViews();
+	}
+
+	// ------------------------------------------------------------------ timer
+
+	/** The running timer in the status bar. Hidden without one. */
+	private drawTimer(): void {
+		const el = this.timerStatus;
+		const timer = this.hobo.log?.timer ?? null;
+		el.empty();
+		el.toggle(timer !== null);
+		if (!timer) return;
+		setIcon(el.createSpan({ cls: "hptp-chip-icon" }), "square");
+		el.createSpan({ text: timerLabel(timer) });
+		el.setAttribute("aria-label", `Timer running: ${timer.client}, ${timer.project}. Click to stop.`);
+		el.setAttribute("data-tooltip-position", "top");
+	}
+
+	/** Start a HoboZoho timer on a ticket. One that is running is stopped and kept. */
+	async startTimer(ticket: Ticket): Promise<void> {
+		try {
+			await this.hobo.start(ticket);
+			new Notice(`Timer started on ${ticket.key}.`);
+		} catch (err) {
+			new Notice(`Could not start the timer: ${describe(err)}`, 10000);
+		}
+		this.drawTimer();
+		this.refreshViews();
+	}
+
+	/** Ask what was done, then stop the running timer. */
+	stopTimer(): void {
+		const timer = this.hobo.log?.timer;
+		if (!timer) {
+			new Notice("No timer is running.");
+			return;
+		}
+		new TextPromptModal(
+			this.app,
+			{
+				title: "What did you do?",
+				description: `${timerLabel(timer)}. This goes on the invoice and in your weekly review.`,
+				placeholder: "Fixed the upload, sent it to Ian",
+				initialValue: timer.notes,
+				submitText: "Stop the timer",
+				optional: true,
+			},
+			async (notes) => {
+				try {
+					await this.hobo.stop(notes);
+					new Notice("Timer stopped and saved in HoboZoho.");
+				} catch (err) {
+					new Notice(`Could not stop the timer: ${describe(err)}`, 10000);
+				}
+				this.drawTimer();
+				this.refreshViews();
+			},
+		).open();
 	}
 
 	// ------------------------------------------------- open-checkbox warning
@@ -283,13 +386,18 @@ export default class HomePagePlugin extends Plugin {
 		});
 
 		this.addCommand({
-			id: "read-zoho-time",
-			name: "Read time from Zoho now",
+			id: "read-hobozoho-time",
+			name: "Read time from HoboZoho now",
 			callback: async () => {
-				await this.zoho.refresh(true);
-				new Notice(`Zoho time: ${describeState(this.zoho.state)}`, 8000);
-				this.refreshViews();
+				await this.readTime();
+				new Notice(`HoboZoho: ${describeState(this.hobo.state)}`, 8000);
 			},
+		});
+
+		this.addCommand({
+			id: "stop-timer",
+			name: "Stop the timer",
+			callback: () => this.stopTimer(),
 		});
 
 		this.addCommand({
@@ -495,33 +603,19 @@ export default class HomePagePlugin extends Plugin {
 				[...new Set(tickets.flatMap((t) => (t.branch ? [t.branch] : [])))],
 			);
 
-			// The week's hours, for the notes to self. Silent when Zoho is off
-			// or was never set up; a failure is said in the note.
+			// The week's hours. Silent when HoboZoho is off in this vault; a
+			// failure is said in the note.
 			let time: ReviewTime | null = null;
-			if (this.zoho.enabled) {
-				notice.setMessage("Reading the week's time from Zoho…");
-				await this.zoho.refresh(true);
-				const state = this.zoho.state;
-				const entries = this.zoho.entries();
-				if (state.kind === "ok" && entries) {
-					time = {
-						report: allotTime(
-							entries,
-							tickets,
-							from,
-							today,
-							this.settings.zohoGeneralTags,
-						),
-						error: null,
-						showLeft: this.settings.showTimeLeft,
-					};
-				} else if (state.kind === "error") {
-					time = {
-						report: null,
-						error: state.message,
-						showLeft: this.settings.showTimeLeft,
-					};
-				}
+			if (this.hobo.enabled) {
+				this.offerTickets(tickets);
+				await this.hobo.refresh(true);
+				const problem = this.hobo.problem;
+				time = {
+					report: problem ? null : this.timeReport(tickets, from, today),
+					error: problem || null,
+					showLeft: this.settings.showTimeLeft,
+					unbilled: this.hobo.log?.unbilled ?? null,
+				};
 			}
 
 			const data = buildReviewData({

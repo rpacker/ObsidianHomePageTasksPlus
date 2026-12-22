@@ -24,7 +24,8 @@ import type {
 } from "./types";
 import { PRIORITY_ORDER } from "./types";
 import type { HomePageSettings } from "./settings";
-import type { TimeReport } from "./zoho";
+import type { Timer } from "./hobozoho";
+import type { TimeReport, Unbilled } from "./timeLog";
 
 export interface Stats {
 	openTotal: number;
@@ -56,8 +57,17 @@ export interface HomeData {
 	tickets: Ticket[];
 	dailyNotes: DailyNote[];
 	stats: Stats;
-	/** Time logged in Zoho, Monday to today. Null when there is none to show. */
+	/** Time logged in HoboZoho, Monday to today. Null when there is none to show. */
 	time: TimeReport | null;
+	/** The rest of what HoboZoho says. Null when it is off in this vault. */
+	hobo: HoboStatus | null;
+}
+
+export interface HoboStatus {
+	timer: Timer | null;
+	unbilled: Unbilled | null;
+	/** Why the last reading failed. Empty when it did not. */
+	problem: string;
 }
 
 /** The date a task is judged by: due first, then scheduled, then start. */
@@ -274,6 +284,7 @@ export function buildHomeData(
 	settings: HomePageSettings,
 	today = todayISO(),
 	time: TimeReport | null = null,
+	hobo: HoboStatus | null = null,
 ): HomeData {
 	const showCompleted = !settings.hideCompleted;
 
@@ -295,6 +306,7 @@ export function buildHomeData(
 		dailyNotes,
 		stats: buildStats(tasks, settings, today),
 		time,
+		hobo,
 	};
 }
 

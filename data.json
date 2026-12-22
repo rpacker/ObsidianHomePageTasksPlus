@@ -79,11 +79,12 @@
   "reviewRepoPaths": [
     "/home/robert/code/CurareRMS"
   ],
-  "zohoEnabled": true,
-  "zohoEnvPath": "~/.config/zoho.env",
-  "zohoDataCenter": "com",
-  "zohoProject": "Curare Physician Recruiting",
-  "zohoGeneralTags": [
+  "hobozohoAddress": "http://localhost:4747",
+  "hobozohoClients": {
+    "Curare": "Curare Physician Recruiting"
+  },
+  "hobozohoProjects": {},
+  "timeGeneralTags": [
     "server",
     "meeting",
     "admin",

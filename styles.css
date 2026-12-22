@@ -1013,11 +1013,16 @@
 	display: flex;
 	gap: 2px;
 	flex-shrink: 0;
+}
+
+/* Side actions wait for the pointer. The timer button is always there. */
+.hptp-ticket-actions > :not(.hptp-timer-button) {
 	opacity: 0;
 	transition: opacity 110ms ease;
 }
 
-.hptp-ticket:hover .hptp-ticket-actions {
+.hptp-ticket:hover .hptp-ticket-actions > *,
+.hptp-ticket-actions:focus-within > * {
 	opacity: 1;
 }
 
@@ -1068,7 +1073,18 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Time logged in Zoho. Clicking copies the ticket's tag. */
+/* The running HoboZoho timer: its ticket's stop button, and the status bar. */
+.hptp-icon-button.hptp-timer-on,
+.hptp-timer-status .hptp-chip-icon {
+	color: var(--hptp-bad, var(--text-error));
+}
+
+.hptp-timer-status {
+	gap: 5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Time logged in HoboZoho. Clicking copies the ticket's tag. */
 .hptp-chip-time {
 	font-variant-numeric: tabular-nums;
 	cursor: pointer;

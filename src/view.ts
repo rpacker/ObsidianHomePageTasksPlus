@@ -46,6 +46,8 @@ export class HomeView extends ItemView {
 	private collapsed = new Set<string>();
 	private expanded = new Set<string>();
 	private loading = false;
+	/** Asked to refresh while loading: load once more, or the news is missed. */
+	private stale = false;
 	private quickAddValue = "";
 	private quickAddFocused = false;
 	private scrollTop = 0;
@@ -82,11 +84,17 @@ export class HomeView extends ItemView {
 
 	/** Rescan the vault and redraw. */
 	async refresh(): Promise<void> {
-		if (this.loading) return;
+		if (this.loading) {
+			this.stale = true;
+			return;
+		}
 		this.loading = true;
 		try {
-			this.data = await this.plugin.loadHomeData();
-			this.draw();
+			do {
+				this.stale = false;
+				this.data = await this.plugin.loadHomeData();
+				this.draw();
+			} while (this.stale);
 		} catch (err) {
 			this.drawError(err);
 		} finally {

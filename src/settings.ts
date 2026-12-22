@@ -22,7 +22,8 @@ import {
 } from "./groups";
 import { isClosed } from "./homeData";
 import type HomePagePlugin from "./main";
-import { DATA_CENTERS, dataCenter, describeState, generalTags } from "./zoho";
+import { DEFAULT_ADDRESS, describeState, localAddress } from "./hobozoho";
+import { generalTags } from "./timeLog";
 import { TASK_SORTS, type TaskGroupConfig, type TaskSort } from "./types";
 
 /** Identifiers for the toggleable/reorderable home page sections. */
@@ -131,22 +132,26 @@ export interface HomePageSettings {
 	/** Absolute paths of git repositories whose commits the review lists. */
 	reviewRepoPaths: string[];
 
+	/** Where HoboZoho answers. Always on this computer. */
+	hobozohoAddress: string;
 	/**
-	 * Read time entries from Zoho Books. On by default, and silent until the
-	 * credentials file exists.
+	 * The HoboZoho client each vault is about, by vault name. Vaults can share
+	 * this plugin's folder, and so its settings, but not their clients. A
+	 * vault with none shows no time and never calls HoboZoho.
 	 */
-	zohoEnabled: boolean;
-	/** A file outside the vault that holds the `ZOHO_*` credentials. */
-	zohoEnvPath: string;
-	/** Zoho's data centre: one of `DATA_CENTERS`. */
-	zohoDataCenter: string;
-	/** Count only entries of this project or customer. Empty counts all. */
-	zohoProject: string;
+	hobozohoClients: Record<string, string>;
+	/** Project for a timer on a ticket with no time yet, by vault name. */
+	hobozohoProjects: Record<string, string>;
 	/**
 	 * Tags for work that belongs to no ticket, such as server upkeep. Without
 	 * the `#`. Any other tag that no ticket has is reported as unknown.
 	 */
-	zohoGeneralTags: string[];
+	timeGeneralTags: string[];
+	/**
+	 * The client named in the settings from before HoboZoho. Kept until the
+	 * vault it belongs to is opened: see `adoptClient`.
+	 */
+	zohoProject?: string;
 	/** Show what is left of a ticket's `estimate:`. */
 	showTimeLeft: boolean;
 }
@@ -195,11 +200,10 @@ export const DEFAULT_SETTINGS: HomePageSettings = {
 	reviewDays: 7,
 	reviewRepoPaths: [],
 
-	zohoEnabled: true,
-	zohoEnvPath: "~/.config/zoho.env",
-	zohoDataCenter: "com",
-	zohoProject: "",
-	zohoGeneralTags: ["server", "meeting", "admin"],
+	hobozohoAddress: DEFAULT_ADDRESS,
+	hobozohoClients: {},
+	hobozohoProjects: {},
+	timeGeneralTags: ["server", "meeting", "admin"],
 	showTimeLeft: false,
 };
 
@@ -221,6 +225,46 @@ export function parsePathList(raw: string): string[] {
 		.split("\n")
 		.map((s) => s.trim())
 		.filter((s) => s.length > 0);
+}
+
+/** An object of texts, without anything in it that is not one. */
+const textMap = (value: unknown): Record<string, string> =>
+	value !== null && typeof value === "object" && !Array.isArray(value)
+		? Object.fromEntries(
+				Object.entries(value).filter(
+					(pair): pair is [string, string] => typeof pair[1] === "string",
+				),
+			)
+		: {};
+
+/**
+ * Carry the client over from the settings before HoboZoho. They held one
+ * client for every vault, so only the vault it is named after takes it:
+ * "Curare" takes "Curare Physician Recruiting", and "PMW" does not. True when
+ * something changed and the settings should be saved.
+ */
+export function adoptClient(settings: HomePageSettings, vault: string): boolean {
+	const client = settings.zohoProject?.trim() ?? "";
+	if (!vault || !client.toLowerCase().includes(vault.toLowerCase())) return false;
+	delete settings.zohoProject;
+	if (!Object.prototype.hasOwnProperty.call(settings.hobozohoClients, vault)) {
+		settings.hobozohoClients[vault] = client;
+	}
+	return true;
+}
+
+/** Take what is stored for every other vault, and keep this one's own. */
+export function keepOtherVaults(
+	settings: HomePageSettings,
+	stored: HomePageSettings,
+	vault: string,
+): void {
+	for (const key of ["hobozohoClients", "hobozohoProjects"] as const) {
+		const mine = settings[key][vault];
+		settings[key] = { ...stored[key] };
+		if (mine === undefined) delete settings[key][vault];
+		else settings[key][vault] = mine;
+	}
 }
 
 /**
@@ -280,18 +324,22 @@ export function mergeSettings(stored: unknown): HomePageSettings {
 		merged.reviewFolder = DEFAULT_SETTINGS.reviewFolder;
 	}
 
-	merged.zohoEnabled = data.zohoEnabled !== false;
-	merged.zohoEnvPath =
-		typeof data.zohoEnvPath === "string" && data.zohoEnvPath.trim()
-			? data.zohoEnvPath.trim()
-			: DEFAULT_SETTINGS.zohoEnvPath;
-	// Decides where the credentials are sent, so only a known one is kept.
-	merged.zohoDataCenter = dataCenter(data.zohoDataCenter);
-	merged.zohoProject =
-		typeof data.zohoProject === "string" ? data.zohoProject : "";
-	merged.zohoGeneralTags = Array.isArray(data.zohoGeneralTags)
-		? generalTags(data.zohoGeneralTags)
-		: [...DEFAULT_SETTINGS.zohoGeneralTags];
+	merged.hobozohoAddress = localAddress(data.hobozohoAddress);
+	merged.hobozohoClients = textMap(data.hobozohoClients);
+	merged.hobozohoProjects = textMap(data.hobozohoProjects);
+	// Before HoboZoho the list had another name.
+	const old = data as Record<string, unknown>;
+	const tags = data.timeGeneralTags ?? old.zohoGeneralTags;
+	merged.timeGeneralTags = Array.isArray(tags)
+		? generalTags(tags)
+		: [...DEFAULT_SETTINGS.timeGeneralTags];
+	const rest = merged as unknown as Record<string, unknown>;
+	for (const key of ["zohoEnabled", "zohoEnvPath", "zohoDataCenter", "zohoGeneralTags"]) {
+		delete rest[key];
+	}
+	if (typeof merged.zohoProject !== "string" || !merged.zohoProject.trim()) {
+		delete merged.zohoProject;
+	}
 	merged.showTimeLeft = data.showTimeLeft === true;
 	return merged;
 }
@@ -315,7 +363,7 @@ export class HomePageSettingTab extends PluginSettingTab {
 		this.renderDailyNotes(containerEl);
 		this.renderAI(containerEl);
 		this.renderReview(containerEl);
-		this.renderZoho(containerEl);
+		this.renderTime(containerEl);
 	}
 
 	/** Persist and refresh any open home page view. */
@@ -747,103 +795,113 @@ export class HomePageSettingTab extends PluginSettingTab {
 			);
 	}
 
-	private renderZoho(root: HTMLElement): void {
-		const zoho = this.plugin.zoho;
-		new Setting(root).setName("Time from Zoho").setHeading();
+	private renderTime(root: HTMLElement): void {
+		const hobo = this.plugin.hobo;
+		const vault = this.app.vault.getName();
+		const settings = this.plugin.settings;
+		new Setting(root).setName("Time from HoboZoho").setHeading();
 		root.createEl("p", {
 			cls: "hptp-settings-hint",
-			text: "Reads the time you log in Zoho Books and adds it up per ticket: on the ticket cards, and in the weekly review, where each ticket shows its hours for the week and in total. Put a ticket's tag in a time entry's notes to count it: '#pto' for a ticket with 'zoho: pto' in its frontmatter. Work that belongs to no ticket goes under a general tag, such as '#server'. Nothing is ever written to Zoho.",
+			text: "Shows the time you log in HoboZoho per ticket, on the ticket cards and in the weekly review, and starts and stops its timer from a ticket card. Your ticket names are sent to HoboZoho, so it can offer them when you log time and name them on invoices. Nothing leaves this computer.",
 		});
 
 		// Re-read with the new setting, then show what came of it.
 		const reread = async (): Promise<void> => {
-			zoho.reset();
+			hobo.reset();
 			await this.save(false);
-			await zoho.refresh(true);
-			status.setDesc(describeState(zoho.state));
+			await this.plugin.readTime();
+			status.setDesc(describeState(hobo.state));
 			this.plugin.refreshViews();
 		};
 
-		new Setting(root)
-			.setName("Get time from Zoho")
-			.setDesc("Off: no call is made to Zoho and no time is shown.")
-			.addToggle((t) =>
-				t.setValue(this.plugin.settings.zohoEnabled).onChange(async (v) => {
-					this.plugin.settings.zohoEnabled = v;
-					await reread();
-				}),
-			);
-
 		const status = new Setting(root)
 			.setName("Last reading")
-			.setDesc(describeState(zoho.state))
+			.setDesc(describeState(hobo.state))
 			.addButton((b) =>
 				b.setButtonText("Read now").onClick(async () => {
 					b.setDisabled(true);
 					status.setDesc("Reading…");
-					await zoho.refresh(true);
-					status.setDesc(describeState(zoho.state));
-					this.plugin.refreshViews();
+					await this.plugin.readTime();
+					status.setDesc(describeState(hobo.state));
+					void fill();
 					b.setDisabled(false);
 				}),
 			);
 
 		new Setting(root)
-			.setName("Credentials file")
-			.setDesc(
-				"A file on this computer, outside the vault, with ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN and ZOHO_ORG_ID, one 'NAME=value' per line. Kept out of the vault so the keys do not sync with it. The scope ZohoBooks.projects.READ is enough.",
-			)
+			.setName("Address")
+			.setDesc("Where HoboZoho runs. Only an address on this computer is accepted.")
 			.addText((t) => {
-				t.setPlaceholder("~/.config/zoho.env").setValue(
-					this.plugin.settings.zohoEnvPath,
-				);
-				// On leaving the box, not per keystroke: each change reads Zoho.
+				t.setPlaceholder(DEFAULT_ADDRESS).setValue(settings.hobozohoAddress);
+				// On leaving the box, not per keystroke: each change reads again.
 				t.inputEl.addEventListener("change", () => {
-					this.plugin.settings.zohoEnvPath =
-						t.getValue().trim() || "~/.config/zoho.env";
-					void reread();
+					settings.hobozohoAddress = localAddress(t.getValue());
+					t.setValue(settings.hobozohoAddress);
+					void reread().then(fill);
 				});
 			});
 
+		let clientBox: DropdownComponent;
+		let projectBox: DropdownComponent;
 		new Setting(root)
-			.setName("Data centre")
-			.setDesc("Where your Zoho account lives: the ending of the address you sign in at.")
+			.setName("Client")
+			.setDesc(`The HoboZoho client the "${vault}" vault is about. Each vault has its own.`)
 			.addDropdown((d) => {
-				for (const [value, label] of Object.entries(DATA_CENTERS)) {
-					d.addOption(value, label);
-				}
-				d.setValue(this.plugin.settings.zohoDataCenter).onChange(async (v) => {
-					this.plugin.settings.zohoDataCenter = dataCenter(v);
+				clientBox = d;
+				d.onChange(async (v) => {
+					settings.hobozohoClients[vault] = v;
+					delete settings.hobozohoProjects[vault];
 					await reread();
+					await fill();
+				});
+			});
+		new Setting(root)
+			.setName("Project for new timers")
+			.setDesc("Used the first time you start a timer on a ticket. After that, the ticket keeps the project it was last worked under.")
+			.addDropdown((d) => {
+				projectBox = d;
+				d.onChange(async (v) => {
+					settings.hobozohoProjects[vault] = v;
+					await this.save(false);
 				});
 			});
 
-		new Setting(root)
-			.setName("Only this project")
-			.setDesc(
-				"Count only time entries whose project or customer name contains this. Leave empty to count everything in the Zoho organisation.",
-			)
-			.addText((t) =>
-				t
-					.setPlaceholder("All projects")
-					.setValue(this.plugin.settings.zohoProject)
-					.onChange(async (v) => {
-						this.plugin.settings.zohoProject = v.trim();
-						await this.save();
-					}),
+		/** Put choices in a box, keeping the one that is set even if it is not offered. */
+		const options = (box: DropdownComponent, none: string, names: string[], value: string): void => {
+			box.selectEl.empty();
+			box.addOption("", none);
+			for (const name of new Set(value ? [...names, value] : names)) box.addOption(name, name);
+			box.setValue(value);
+		};
+		const fill = async (): Promise<void> => {
+			let clients: { name: string; projects: string[] }[] = [];
+			try {
+				clients = await hobo.clients();
+			} catch (err) {
+				status.setDesc(err instanceof Error ? err.message : String(err));
+			}
+			const client = settings.hobozohoClients[vault] ?? "";
+			options(clientBox, "Off", clients.map((c) => c.name), client);
+			options(
+				projectBox,
+				"The one used most",
+				clients.find((c) => c.name === client)?.projects ?? [],
+				settings.hobozohoProjects[vault] ?? "",
 			);
+		};
+		void fill();
 
 		new Setting(root)
 			.setName("General tags")
 			.setDesc(
-				"Tags for work that belongs to no ticket, such as server upkeep or meetings. Separate them with commas, without the #. Time under any other tag that no ticket has is reported as an unknown tag, so a typo shows.",
+				"Work that belongs to no ticket, such as server upkeep or meetings. Separate them with commas, without the #. HoboZoho offers them next to your tickets, and #server in the notes works too. Time under any other tag that no ticket has is reported as an unknown tag, so a typo shows.",
 			)
 			.addText((t) =>
 				t
 					.setPlaceholder("server, meeting, admin")
-					.setValue(this.plugin.settings.zohoGeneralTags.join(", "))
+					.setValue(settings.timeGeneralTags.join(", "))
 					.onChange(async (v) => {
-						this.plugin.settings.zohoGeneralTags = generalTags(v);
+						settings.timeGeneralTags = generalTags(v);
 						await this.save();
 					}),
 			);

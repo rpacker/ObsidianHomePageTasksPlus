@@ -11,7 +11,7 @@
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import { isWithin } from "./taskStore";
 import { attachTrackers, pointedNote } from "./ticketLinks";
-import { parseEstimate, timeTag } from "./zoho";
+import { parseEstimate, timeTag } from "./timeLog";
 import type { HomePageSettings } from "./settings";
 import type { Priority, Task, Ticket } from "./types";
 
@@ -19,7 +19,7 @@ import type { Priority, Task, Ticket } from "./types";
 const STATUS_KEYS = ["status", "state", "ticket-status"];
 const BRANCH_KEYS = ["branch", "git_branch", "git-branch"];
 const PRIORITY_KEYS = ["priority", "ticket-priority"];
-const TIME_TAG_KEYS = ["zoho", "zoho_tag", "zoho-tag", "time_tag", "time-tag"];
+const TIME_TAG_KEYS = ["time_tag", "time-tag", "zoho", "zoho_tag", "zoho-tag"];
 const ESTIMATE_KEYS = ["estimate", "estimated", "estimate_hours", "estimated_hours"];
 const DATE_KEYS = ["date", "due", "due-date", "created"];
 
@@ -105,7 +105,7 @@ export function isBacklog(flag: unknown, status: string | null): boolean {
 }
 
 /**
- * The codes on a ticket's `zoho:` line: one word, a comma list or a YAML
+ * The codes on a ticket's `time_tag:` line (or `zoho:`, its old name): one word, a comma list or a YAML
  * list. A `#` in front is dropped, though YAML reads a bare `#pto` as a
  * comment, so the line is best written without one.
  */
@@ -358,7 +358,7 @@ export class TicketStore {
 			"status: open",
 			"priority: medium",
 			"branch:",
-			"zoho:",
+			"time_tag:",
 			"estimate:",
 			`date: ${today}`,
 			"tags:",

@@ -220,36 +220,46 @@ The button writes `backlog: true` to the ticket note's frontmatter, and
 `on hold` or `deferred` counts too. The ticket's tasks still show in the task
 sections.
 
-### Time from Zoho
+### Time from HoboZoho
 
-If you log your hours in Zoho Books, the plugin adds them up per ticket. Each
-ticket card gets a chip, and a line under the cards gives the week so far:
+If you log your hours in HoboZoho (the time tracking and invoicing app on this
+computer), the plugin adds them up per ticket. Each ticket card gets a chip,
+and a line under the cards gives the week so far:
 
 ```
 #pto · 4h 30m this week · 14h 30m total
-Zoho this week: 13h 15m logged, 3h 30m of it with no tag.
+This week: 13h 15m, 3h 30m of it with no ticket. Not billed yet: 12h 45m, $1,020.
 ```
 
-**Tagging.** A time entry counts toward a ticket when its notes carry the
-ticket's tag. Give the ticket a short code in its frontmatter, with no `#`:
+**Logging time.** Press ▶ on a ticket card to start HoboZoho's timer on that
+ticket, and ■ to stop it. ■ asks what you did: that text goes on the invoice
+and in your weekly review. The running timer also shows in the status bar;
+click it to stop. A ticket keeps the project it was last worked under, and the
+first time it gets the **Project for new timers** from the settings.
+
+You can also log time in HoboZoho itself, where your tickets are in a list, or
+put a ticket's tag in the entry's notes. Give the ticket a short code in its
+frontmatter, with no `#`:
 
 ```yaml
-zoho: pto
+time_tag: pto
 ```
 
-and write `#pto` anywhere in the entry's notes in Zoho. Click the chip to copy
-the tag. A list (`zoho: [pto, timeoff]`) gives a ticket more than one.
+and write `#pto` anywhere in the notes. Click the chip to copy the tag. A list
+(`time_tag: [pto, timeoff]`) gives a ticket more than one. The older name of
+the line, `zoho:`, still works.
 
 | What the entry has | Where its time goes |
 | --- | --- |
-| `#pto` in the notes | The ticket with `zoho: pto` |
-| A ticket's name with dashes, e.g. `#rp1` or `#pto-time-off` | That ticket, with no `zoho:` line needed |
-| No tag, and a Zoho task named after a ticket or its code | That ticket |
+| A ticket picked in HoboZoho, or started with ▶ | That ticket |
+| `#pto` in the notes | The ticket with `time_tag: pto` |
+| A ticket's name with dashes, e.g. `#rp1` or `#pto-time-off` | That ticket, with no `time_tag:` line needed |
+| Neither, and a project named after a ticket or its code | That ticket |
 | A general tag, e.g. `#server` | That tag: work that belongs to no ticket |
-| No tag, and a Zoho task with a general tag as a word of its name, e.g. "Curare Meeting" | That general tag (`#meeting`) |
+| No tag, and a project with a general tag as a word of its name, e.g. "Curare Meeting" | That general tag (`#meeting`) |
 | Two known tags | Split evenly between them |
 | Any other tag | Named as an unknown tag, so a typo shows |
-| None of these | "No tag" |
+| None of these | "No ticket" |
 
 **General tags** are for work that is nobody's ticket: adding log rotation to
 the server, a meeting, the weekly update. They are `#server`, `#meeting` and
@@ -273,36 +283,26 @@ week**:
 A ticket shows the week and all the time it has taken. General work shows the
 week only: it never ends, so a running total would say nothing. A general tag
 is written in words there (`server` is "Server upkeep", `on-call` is "On
-call"). **Other work** is time with no tag, or with a tag nothing answers to.
-Your [notes to self](#notes-to-self) keep their own list, by tag, with what is
-left out above: which tags are unknown, how much has no tag, and what is left
-of each estimate.
+call"). **Other work** is time with no ticket, or with a tag nothing answers to.
+Money and the text of your time entries are never in this part. They are in
+your [notes to self](#notes-to-self): the hours by tag, which tags are unknown,
+what is not billed yet, and the week day by day.
 
 **Estimates.** Add `estimate: 20` to a ticket (hours; `1h 30m` and `90m` also
 work) and turn on **Show estimated time left**. The chip then ends with
 `25h 30m left`, or `4h 30m over`.
 
-**Setting it up.** The plugin reads a file outside the vault,
-`~/.config/zoho.env` unless you name another:
+**Setting it up.** HoboZoho has to be running; its `deploy/install-service.sh`
+starts it at every login. Then pick this vault's **Client** in the settings.
+Each vault has its own client, even when vaults share this plugin's folder. A
+vault with no client never calls HoboZoho.
 
-```
-ZOHO_CLIENT_ID=…
-ZOHO_CLIENT_SECRET=…
-ZOHO_REFRESH_TOKEN=…
-ZOHO_ORG_ID=…
-```
-
-Make the first three with a Self Client at <https://api-console.zoho.com>,
-scope `ZohoBooks.projects.READ`. The organisation ID is in Zoho Books under
-Settings → Organization Profile. The file stays out of the vault so the keys
-do not sync with it; nothing secret is kept in the plugin's settings. With no
-such file the feature stays silent.
-
-Zoho is only read, never written: one sign-in call and the list of time
-entries. That happens when the home page opens, at most every 30 minutes after
-that, when the weekly review is written, and when you run **Read time from
-Zoho now**. If your Zoho organisation holds other clients' projects, name
-yours under **Only this project**. Desktop only.
+The plugin sends HoboZoho the names, tags and note paths of your tickets, and
+nothing else from the vault. Only an address on this computer is accepted, so
+none of it leaves here. Time is read when the home page opens, when you come
+back to Obsidian, when the weekly review is written, and when you run **Read
+time from HoboZoho now**. If HoboZoho isn't running, the page says so and
+everything else still works.
 
 ## Daily notes
 
@@ -354,11 +354,11 @@ in the [notes to self](#notes-to-self).
 | **Summary** | With **Enable AI summary** on: what got done, what is next and what needs attention. Written for managers: everyday words, no technical terms |
 | **Details** | The heading everything below sits under |
 | **Done this week** | Tickets [done](#done-means-merged) in the window, steps left or not, and tickets whose last step was ticked. Then other finished work |
-| **In progress** | Tickets with work left that had a step ticked in the window, as "about half done" |
-| **Still to do** | Tickets with work left and nothing ticked in the window |
+| **In progress** | Tickets with work left that had a step ticked or time logged in the window, as "about half done" |
+| **Still to do** | Tickets with work left, nothing ticked and no time logged in the window |
 | **Blocked or waiting** | Tickets and tasks that wait on someone, with the reason |
 | **On hold** | Tickets in the [backlog](#backlog) |
-| **Time this week** | With [time from Zoho](#time-from-zoho) set up: hours per ticket, this week and in total, then general work, this week only |
+| **Time this week** | With [time from HoboZoho](#time-from-hobozoho) on: hours per ticket, this week and in total, then general work, this week only |
 
 Tickets are in order of priority, then due date. A due date that has passed
 is marked "(overdue)".
@@ -422,9 +422,11 @@ branch that could not be checked, a ticket whose steps are all ticked but is sti
 in the task list, and each repository's branch and uncommitted files. Under
 **Pending** it lists finished tickets that still have steps open, whenever
 they were finished, with the day and the number of steps. Under
-**Time (from Zoho)** it gives the hours logged per ticket, when
-[that is set up](#time-from-zoho): "PTO time off: 4h 30m this week, 14h 30m
-in total." Under
+**Time** it gives the hours logged per ticket, when
+[that is on](#time-from-hobozoho): "PTO time off: 4h 30m this week, 14h 30m
+in total", and what is not billed yet, in hours and dollars. Under
+**Day by day** it lists every time entry of the week with its ticket and
+notes. Under
 **Step counts** it gives the numbers the update leaves out, one line per piece
 of work: "PTO time off: 27 of 48 steps done, 11 this week." Under **Code** it
 lists the commit subjects from each repository you name, without hashes;
@@ -469,11 +471,9 @@ Periodic Notes import.
 **Weekly review** — the folder reviews are saved in, how many days they cover,
 and the code repositories to read, one full path per line.
 
-**Time from Zoho** — on or off, the credentials file, the data centre, an
-optional project to keep to, the general tags, and whether to show estimated
-time left. **Read
-now** reads Zoho again and says what came of it. See
-[Time from Zoho](#time-from-zoho).
+**Time from HoboZoho** — its address on this computer, the client this vault is
+about, the project for new timers, the general tags, and whether to show
+estimated time left. See [Time from HoboZoho](#time-from-hobozoho).
 
 ## Commands
 
@@ -485,7 +485,8 @@ All available from the command palette, and bindable to hotkeys:
 - Open today's daily note
 - Summarise today into the daily note
 - Write the weekly review
-- Read time from Zoho now
+- Read time from HoboZoho now
+- Stop the timer
 - New ticket
 - Refresh home page
 
@@ -529,7 +530,8 @@ src/
   summary.ts         summary prompt and the local fallback summary
   weeklyReview.ts    weekly review: ticket states, finished work, the note
   git.ts             reads commits from local repositories
-  zoho.ts            time logged in Zoho Books, shared out between tickets
+  timeLog.ts         logged time shared out between tickets, and its wording
+  hobozoho.ts        talks to HoboZoho: reads time, sends tickets, runs the timer
   homeData.ts        the snapshot both the view and the summary are built from
   groups.ts          task groups: folders to groups, tasks to group blocks
   dates.ts           local-time date helpers
