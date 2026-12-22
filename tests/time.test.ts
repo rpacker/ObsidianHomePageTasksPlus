@@ -32,7 +32,7 @@ function check(name: string, actual: unknown, expected: unknown): void {
 const ticket = (key: string, timeTags: string[] = [], estimate: number | null = null): Ticket => ({
   key, title: key, titled: false, notePath: `Tickets/${key}.md`, folderPath: null, notes: [`Tickets/${key}.md`], status: null, backlog: false, waiting: null, priority: null, branch: null, timeTags, estimate, time: null, date: null, tags: [], tasks: [], tracker: null, mtime: 0,
 });
-const entry = (date: string, minutes: number, notes: string, project = "Curare dev/programming", ticket: TimeEntry["ticket"] = null): TimeEntry => ({ date, minutes, project, notes, ticket });
+const entry = (date: string, minutes: number, notes: string, label = "Curare dev/programming", ticket: TimeEntry["ticket"] = null): TimeEntry => ({ date, minutes, label, notes, ticket });
 
 // -------------------------------------------------------------------- tags
 check("a tag and a name compare the same way", ["PTO time off", "#pto-time-off", " #PTO ", "RMS entry without login - security fix", "RP3_HR/API", "###"].map(timeTag), ["pto-time-off", "pto-time-off", "pto", "rms-entry-without-login-security-fix", "rp3-hr-api", ""]);
@@ -65,8 +65,8 @@ const entries = [
 const report = allotTime(entries, tickets, "2026-12-14", "2026-12-18");
 check("time goes to the ticket whose tag is in the notes, a shared entry split evenly", report.rows.map((row) => [row.ticket.key, row.time.week, row.time.total]), [["PTO time off", 270, 870], ["Add the RSA to Affiliation Records", 180, 180], ["RP1", 45, 165]]);
 check("the window is inclusive at both ends", [allotTime([entry("2026-12-14", 10, "#rp1"), entry("2026-12-18", 10, "#rp1")], tickets, "2026-12-14", "2026-12-18").rows[0].time.week], [20]);
-check("an untagged entry goes by its project's name", [report.rows[2].time.week, allotTime([entry("2026-12-18", 30, "", "pto")], tickets, "2026-12-14", "2026-12-18").rows[0].ticket.key], [45, "PTO time off"]);
-check("a tag in the notes outranks the project's name", allotTime([entry("2026-12-18", 30, "#rsa", "RP1")], tickets, "2026-12-14", "2026-12-18").rows.map((row) => row.ticket.key), ["Add the RSA to Affiliation Records"]);
+check("an untagged entry goes by its old label", [report.rows[2].time.week, allotTime([entry("2026-12-18", 30, "", "pto")], tickets, "2026-12-14", "2026-12-18").rows[0].ticket.key], [45, "PTO time off"]);
+check("a tag in the notes outranks the label", allotTime([entry("2026-12-18", 30, "#rsa", "RP1")], tickets, "2026-12-14", "2026-12-18").rows.map((row) => row.ticket.key), ["Add the RSA to Affiliation Records"]);
 check("untagged time is kept apart", report.untagged, { week: 210, total: 210 });
 check("a tag no ticket has is named, not lost", report.unknown, [{ tag: "logrotate", time: { week: 90, total: 90 } }]);
 check("everything logged", report.all, { week: 795, total: 1515 });
@@ -90,9 +90,9 @@ const loose = allotTime(mixed, tickets, "2026-12-14", "2026-12-18", GENERAL);
 check("a general tag takes the time of work that has no ticket", loose.general, [{ tag: "server", time: { week: 120, total: 240 } }, { tag: "meeting", time: { week: 60, total: 60 } }]);
 check("an entry with a ticket's tag and a general one is split between them", [loose.rows.map((row) => [row.ticket.key, row.time.week]), loose.shared], [[["PTO time off", 60]], 1]);
 check("a general tag is not an unknown one, and a typo still is", [loose.unknown.map((item) => item.tag), loose.untagged.week], [["sever"], 45]);
-check("a project named after a general tag counts, with no tag in the notes", loose.general[1], { tag: "meeting", time: { week: 60, total: 60 } });
-check("a general tag that is a word of the project's name counts too", (() => { const r = allotTime([entry("2026-12-18", 60, "- 2026 wrapup", "Curare Meeting"), entry("2026-12-18", 90, "- coding", "Curare dev/programming"), entry("2026-12-18", 30, "- not a word of it", "Meetings-ish serverless")], tickets, "2026-12-14", "2026-12-18", GENERAL); return [r.general, r.untagged.week]; })(), [[{ tag: "meeting", time: { week: 60, total: 60 } }], 120]);
-check("a tag in the notes outranks a word of the project's name", allotTime([entry("2026-12-18", 60, "#pto", "Curare Meeting")], tickets, "2026-12-14", "2026-12-18", GENERAL).general, []);
+check("a label named after a general tag counts, with no tag in the notes", loose.general[1], { tag: "meeting", time: { week: 60, total: 60 } });
+check("a general tag that is a word of the label counts too", (() => { const r = allotTime([entry("2026-12-18", 60, "- 2026 wrapup", "Curare Meeting"), entry("2026-12-18", 90, "- coding", "Curare dev/programming"), entry("2026-12-18", 30, "- not a word of it", "Meetings-ish serverless")], tickets, "2026-12-14", "2026-12-18", GENERAL); return [r.general, r.untagged.week]; })(), [[{ tag: "meeting", time: { week: 60, total: 60 } }], 120]);
+check("a tag in the notes outranks a word of the label", allotTime([entry("2026-12-18", 60, "#pto", "Curare Meeting")], tickets, "2026-12-14", "2026-12-18", GENERAL).general, []);
 check("without the list, the same tag is unknown", allotTime(mixed, tickets, "2026-12-14", "2026-12-18").unknown.map((item) => item.tag), ["server", "sever"]);
 check("a ticket's own tag wins over a general tag of the same name", (() => { const r = allotTime([entry("2026-12-18", 60, "#pto")], tickets, "2026-12-14", "2026-12-18", ["pto"]); return [r.rows.map((row) => row.ticket.key), r.general]; })(), [["PTO time off"], []]);
 check("general tags from the settings box or a stored list", [generalTags("server, #Meeting  admin,, server"), generalTags(["Server", 3, "#ops stuff", ""]), generalTags(null), generalTags("")], [["server", "meeting", "admin"], ["server", "ops-stuff"], [], []]);
@@ -172,7 +172,7 @@ check("text from an entry cannot close the comment block", timeNotes(reviewOf({ 
 // ------------------------------------------------------- the ticket picked
 const choice = (path: string, tags: string[] = [], name = "x"): TimeEntry["ticket"] => ({ path, tags, name });
 const pickedRows = (entries: TimeEntry[], list = tickets) => { const r = allotTime(entries, list, "2026-12-14", "2026-12-18", GENERAL); return [r.rows.map((row) => row.ticket.key), r.general.map((g) => g.tag), r.unknown.map((u) => u.tag), r.untagged.week]; };
-check("the ticket picked in HoboZoho wins over the notes and the project", pickedRows([entry("2026-12-18", 60, "#rsa", "Curare Meeting", choice("Tickets/PTO time off.md"))]), [["PTO time off"], [], [], 0]);
+check("the ticket picked in HoboZoho wins over the notes and the label", pickedRows([entry("2026-12-18", 60, "#rsa", "Curare Meeting", choice("Tickets/PTO time off.md"))]), [["PTO time off"], [], [], 0]);
 check("any note in the ticket's folder will do", pickedRows([entry("2026-12-18", 60, "", "Dev", choice("Tickets/F/extra.md"))], [{ ...ticket("F"), notes: ["Tickets/F/F.md", "Tickets/F/extra.md"] }]), [["F"], [], [], 0]);
 check("a ticket whose note moved is found by its tag", pickedRows([entry("2026-12-18", 60, "", "Dev", choice("Old/Place.md", ["pto"]))]), [["PTO time off"], [], [], 0]);
 check("a general tag that was picked", pickedRows([entry("2026-12-18", 60, "", "Dev", choice("", ["server"]))]), [[], ["server"], [], 0]);
@@ -226,13 +226,13 @@ check("open for time: steps left, even when ticked as done; not ticked yet; or n
 check("closed for time: parked, all ticked, or ticked off with nothing left", [isOpen({ tasks: [step], backlog: true }), isOpen({ tasks: [ticked] }), isOpen({ tasks: [], tracker: ticked })], [false, false, false]);
 
 // ---------------------------------------------------------------- settings
-check("saving in one vault keeps what another picked meanwhile", (() => { const mine = mergeSettings({ hobozohoClients: { PMW: "PMW", Curare: "stale" }, hobozohoProjects: { Curare: "gone" } }); keepOtherVaults(mine, mergeSettings({ hobozohoClients: { PMW: "old", Curare: "Curare" }, hobozohoProjects: { PMW: "cleared here" } }), "PMW"); return [mine.hobozohoClients, mine.hobozohoProjects]; })(), [{ PMW: "PMW", Curare: "Curare" }, {}]);
-const old = { zohoEnabled: true, zohoEnvPath: "~/.config/zoho.env", zohoDataCenter: "com", zohoProject: "Curare Physician Recruiting", zohoGeneralTags: ["server", "wordpress"], showTimeLeft: true };
-check("the Zoho settings go, and what still matters is kept", (() => { const s = mergeSettings(old) as unknown as Record<string, unknown>; return [Object.keys(s).filter((k) => /^zoho/.test(k)), s.timeGeneralTags, s.showTimeLeft, s.hobozohoAddress, s.hobozohoClients]; })(), [["zohoProject"], ["server", "wordpress"], true, "http://localhost:4747", {}]);
+check("saving in one vault keeps what another picked meanwhile", (() => { const mine = mergeSettings({ hobozohoClients: { PMW: "PMW", Curare: "stale" } }); keepOtherVaults(mine, mergeSettings({ hobozohoClients: { PMW: "old", Curare: "Curare" } }), "PMW"); return mine.hobozohoClients; })(), { PMW: "PMW", Curare: "Curare" });
+const old = { zohoEnabled: true, zohoEnvPath: "~/.config/zoho.env", zohoDataCenter: "com", zohoProject: "Curare Physician Recruiting", zohoGeneralTags: ["server", "wordpress"], hobozohoProjects: { Curare: "Dev" }, showTimeLeft: true };
+check("the Zoho settings go, and what still matters is kept", (() => { const s = mergeSettings(old) as unknown as Record<string, unknown>; return [Object.keys(s).filter((k) => /^zoho|Projects$/.test(k)), s.timeGeneralTags, s.showTimeLeft, s.hobozohoAddress, s.hobozohoClients]; })(), [["zohoProject"], ["server", "wordpress"], true, "http://localhost:4747", {}]);
 check("the vault the old client is named after takes it, and no other does", (() => { const s = mergeSettings(old); const pmw = adoptClient(s, "PMW"); const kept = s.zohoProject; const curare = adoptClient(s, "Curare"); return [pmw, kept, curare, s.hobozohoClients, "zohoProject" in s, adoptClient(s, "Curare")]; })(), [false, "Curare Physician Recruiting", true, { Curare: "Curare Physician Recruiting" }, false, false]);
 check("a client that was picked, or switched off, is not replaced", (() => { const s = mergeSettings({ ...old, hobozohoClients: { Curare: "" } }); adoptClient(s, "Curare"); return s.hobozohoClients; })(), { Curare: "" });
 check("new settings: off everywhere, and nothing old in them", [mergeSettings({}).hobozohoClients, "zohoProject" in mergeSettings({}), adoptClient(mergeSettings({}), "Curare")], [{}, false, false]);
-check("nonsense is reset", (() => { const s = mergeSettings({ hobozohoAddress: "http://evil.example", hobozohoClients: { a: 1, b: "B" }, hobozohoProjects: [] }); return [s.hobozohoAddress, s.hobozohoClients, s.hobozohoProjects]; })(), ["http://localhost:4747", { b: "B" }, {}]);
+check("nonsense is reset", (() => { const s = mergeSettings({ hobozohoAddress: "http://evil.example", hobozohoClients: { a: 1, b: "B" } }); return [s.hobozohoAddress, s.hobozohoClients]; })(), ["http://localhost:4747", { b: "B" }]);
 check("two vaults never share the defaults' own object", (() => { mergeSettings({}).hobozohoClients.x = "y"; return DEFAULT_SETTINGS.hobozohoClients; })(), {});
 check("general tags: the defaults, a stored list tidied, and an emptied list kept empty", [mergeSettings({}).timeGeneralTags, mergeSettings({ timeGeneralTags: ["#Ops", "ops", 4, "on call"] }).timeGeneralTags, mergeSettings({ timeGeneralTags: [] }).timeGeneralTags, mergeSettings({ timeGeneralTags: "server" }).timeGeneralTags], [["server", "meeting", "admin"], ["ops", "on-call"], [], ["server", "meeting", "admin"]]);
 

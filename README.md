@@ -234,8 +234,7 @@ This week: 13h 15m, 3h 30m of it with no ticket. Not billed yet: 12h 45m, $1,020
 **Logging time.** Press ▶ on a ticket card to start HoboZoho's timer on that
 ticket, and ■ to stop it. ■ asks what you did: that text goes on the invoice
 and in your weekly review. The running timer also shows in the status bar;
-click it to stop. A ticket keeps the project it was last worked under, and the
-first time it gets the **Project for new timers** from the settings.
+click it to stop.
 
 You can also log time in HoboZoho itself, where your tickets are in a list, or
 put a ticket's tag in the entry's notes. Give the ticket a short code in its
@@ -254,9 +253,8 @@ the line, `zoho:`, still works.
 | A ticket picked in HoboZoho, or started with ▶ | That ticket |
 | `#pto` in the notes | The ticket with `time_tag: pto` |
 | A ticket's name with dashes, e.g. `#rp1` or `#pto-time-off` | That ticket, with no `time_tag:` line needed |
-| Neither, and a project named after a ticket or its code | That ticket |
 | A general tag, e.g. `#server` | That tag: work that belongs to no ticket |
-| No tag, and a project with a general tag as a word of its name, e.g. "Curare Meeting" | That general tag (`#meeting`) |
+| No tag, but an old Zoho task with a general tag as a word of its name, e.g. "Curare Meeting" | That general tag (`#meeting`) |
 | Two known tags | Split evenly between them |
 | Any other tag | Named as an unknown tag, so a typo shows |
 | None of these | "No ticket" |
@@ -472,8 +470,7 @@ Periodic Notes import.
 and the code repositories to read, one full path per line.
 
 **Time from HoboZoho** — its address on this computer, the client this vault is
-about, the project for new timers, the general tags, and whether to show
-estimated time left. See [Time from HoboZoho](#time-from-hobozoho).
+about, the general tags, and whether to show estimated time left. See [Time from HoboZoho](#time-from-hobozoho).
 
 ## Commands
 

@@ -49,14 +49,12 @@ export interface Timer {
 	/** Unix seconds. */
 	startedAt: number;
 	client: string;
-	project: string;
 	notes: string;
 	ticket: { path: string; name: string } | null;
 }
 
 /** Everything read in one go. */
 export interface TimeLog {
-	projects: string[];
 	entries: TimeEntry[];
 	timer: Timer | null;
 	unbilled: Unbilled;
@@ -87,7 +85,7 @@ export function toEntry(raw: unknown): TimeEntry | null {
 	return {
 		date: text(item.date),
 		minutes: count(item.seconds) / 60,
-		project: text(item.project),
+		label: text(item.label),
 		notes: text(item.notes),
 		ticket: ticket && {
 			path: text(ticket.path),
@@ -105,12 +103,10 @@ export function toLog(json: unknown): TimeLog | null {
 	const ticket = object(timer?.ticket);
 	const unbilled = object(body.unbilled);
 	return {
-		projects: texts(body.projects),
 		entries: body.entries.map(toEntry).filter((e): e is TimeEntry => e !== null),
 		timer: timer && {
 			startedAt: count(timer.startedAt),
 			client: text(timer.client),
-			project: text(timer.project),
 			notes: text(timer.notes),
 			ticket: ticket && { path: text(ticket.path), name: text(ticket.name) },
 		},
@@ -127,7 +123,7 @@ export const timerOn = (timer: Timer | null, ticket: Ticket): boolean =>
 
 /** The status bar's text: `PTO time off · 1h 5m`. */
 export function timerLabel(timer: Timer, now = Date.now()): string {
-	const what = timer.ticket?.name || timer.project;
+	const what = timer.ticket?.name || timer.client;
 	return `${what} · ${formatMinutes(Math.floor((now / 1000 - timer.startedAt) / 60))}`;
 }
 
@@ -136,8 +132,6 @@ export interface HoboSettings {
 	address: string;
 	/** The HoboZoho client this vault is about. Empty switches it off. */
 	client: string;
-	/** Project for a timer on a ticket that has no time yet. Empty lets HoboZoho choose. */
-	project: string;
 	/** The vault's name, so its tickets are told apart from another vault's. */
 	vault: string;
 }
@@ -246,9 +240,9 @@ export class HoboZoho {
 
 	/** Start a timer on a ticket. Throws with the reason when it cannot. */
 	async start(ticket: Ticket): Promise<void> {
-		const { client, vault, project } = this.deps.settings();
+		const { client, vault } = this.deps.settings();
 		await this.sendTickets(true);
-		await this.call("POST", "timer/start", { client, vault, project, path: ticket.notePath });
+		await this.call("POST", "timer/start", { client, vault, path: ticket.notePath });
 		await this.settle();
 	}
 
@@ -258,14 +252,11 @@ export class HoboZoho {
 		await this.settle();
 	}
 
-	/** The clients to pick from in the settings, with their projects. */
-	async clients(): Promise<{ name: string; projects: string[] }[]> {
+	/** The names of the clients to pick from in the settings. */
+	async clients(): Promise<string[]> {
 		const body = object(await this.call("GET", "clients"));
 		if (!Array.isArray(body?.clients)) throw new Error(this.stranger());
-		return body.clients.map((raw) => {
-			const item = object(raw);
-			return { name: text(item?.name), projects: texts(item?.projects) };
-		});
+		return body.clients.map((raw) => text(object(raw)?.name)).filter(Boolean);
 	}
 
 	/** A reading that began before a change may have missed it, so wait it out and read again. */

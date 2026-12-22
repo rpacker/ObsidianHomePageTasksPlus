@@ -14,16 +14,16 @@ const ticket = (path: string, notes = [path]): Ticket => ({ key: path, notePath:
 check("only this computer is ever called", ["http://localhost:4747/", "localhost:5000", " http://127.0.0.1:1/x?y ", "http://[::1]:9", "http://evil.example", "http://localhost.evil.example", "http://localhost@evil.example", "ftp://localhost", "", 7, null].map(localAddress), ["http://localhost:4747", "http://localhost:5000", "http://127.0.0.1:1", "http://[::1]:9", ...Array(7).fill("http://localhost:4747")]);
 
 // ---------------------------------------------------------------- the reply
-const raw = { date: "2026-12-18", seconds: 5400, project: "Dev", notes: "#pto", billed: false, ticket: null };
-check("an entry", [toEntry(raw), toEntry({ ...raw, ticket: { path: "a.md", tags: ["pto", 3], name: "PTO" } })?.ticket], [{ date: "2026-12-18", minutes: 90, project: "Dev", notes: "#pto", ticket: null }, { path: "a.md", tags: ["pto"], name: "PTO" }]);
+const raw = { date: "2026-12-18", seconds: 5400, label: "Dev", notes: "#pto", billed: false, ticket: null };
+check("an entry", [toEntry(raw), toEntry({ ...raw, ticket: { path: "a.md", tags: ["pto", 3], name: "PTO" } })?.ticket], [{ date: "2026-12-18", minutes: 90, label: "Dev", notes: "#pto", ticket: null }, { path: "a.md", tags: ["pto"], name: "PTO" }]);
 check("no usable day, no entry", [toEntry({ ...raw, date: "today" }), toEntry(null), toEntry("x")], [null, null, null]);
-check("missing fields are empty, not a crash", toEntry({ date: "2026-12-18" }), { date: "2026-12-18", minutes: 0, project: "", notes: "", ticket: null });
+check("missing fields are empty, not a crash", toEntry({ date: "2026-12-18" }), { date: "2026-12-18", minutes: 0, label: "", notes: "", ticket: null });
 check("a reply that is not HoboZoho's", [toLog(null), toLog([]), toLog({ hello: 1 }), toLog("<html>")], [null, null, null, null]);
 
 // ---------------------------------------------------------------- the timer
-const timer = { startedAt: 1000, client: "Curare", project: "Dev", notes: "", ticket: { path: "T/a.md", name: "PTO" } };
+const timer = { startedAt: 1000, client: "Curare", notes: "", ticket: { path: "T/a.md", name: "PTO" } };
 check("the timer is on the ticket whose note it names", [timerOn(timer, ticket("T/a.md")), timerOn(timer, ticket("T/b.md", ["T/b.md", "T/a.md"])), timerOn(timer, ticket("T/c.md")), timerOn(null, ticket("T/a.md")), timerOn({ ...timer, ticket: { path: "", name: "Server upkeep" } }, ticket("T/a.md")), timerOn({ ...timer, ticket: null }, ticket("T/a.md"))], [true, true, false, false, false, false]);
-check("the status bar", [timerLabel(timer, 1000_000), timerLabel(timer, 1000_000 + 3_900_000), timerLabel({ ...timer, ticket: null }, 1000_000 + 59_000)], ["PTO · 0h", "PTO · 1h 5m", "Dev · 0h"]);
+check("the status bar", [timerLabel(timer, 1000_000), timerLabel(timer, 1000_000 + 3_900_000), timerLabel({ ...timer, ticket: null }, 1000_000 + 59_000)], ["PTO · 0h", "PTO · 1h 5m", "Curare · 0h"]);
 
 // --------------------------------------------------------------- the service
 const list = (name: string): TicketList => ({ tickets: [{ path: "T/a.md", name, tags: ["a"], open: true }], general: [{ tag: "server", name: "Server upkeep" }] });
@@ -32,14 +32,14 @@ async function talk(): Promise<void> {
   let clock = 1_000_000;
   let down = false;
   let answer: { status: number; json: unknown } | null = null;
-  let body = { client: "C", projects: ["Dev"], entries: [raw], timer: null as unknown, unbilled: { seconds: 5400, cents: 12000 } };
+  let body = { client: "C", entries: [raw], timer: null as unknown, unbilled: { seconds: 5400, cents: 12000 } };
   const calls: HttpRequest[] = [];
   const http: Http = async (req) => {
     if (down) throw new Error("net::ERR_CONNECTION_REFUSED");
     calls.push(req);
     return answer ?? { status: 200, json: req.method === "GET" ? body : {} };
   };
-  const settings: HoboSettings = { address: "http://localhost:4747", client: "Curare & Co", project: "Dev", vault: "Curare" };
+  const settings: HoboSettings = { address: "http://localhost:4747", client: "Curare & Co", vault: "Curare" };
   const hobo = new HoboZoho({ settings: () => settings, http, now: () => clock });
   const seen = () => calls.splice(0).map((c) => `${c.method} ${c.url.replace("http://localhost:4747/api/", "")}`);
 
@@ -75,14 +75,14 @@ async function talk(): Promise<void> {
   seen();
   body = { ...body, timer };
   await hobo.start(ticket("T/a.md"));
-  check("starting sends the tickets first, then says which one, then reads", [JSON.parse(calls[1].body ?? "{}"), seen(), hobo.log?.timer?.ticket?.name], [{ client: "Curare & Co", vault: "Curare", project: "Dev", path: "T/a.md" }, ["PUT tickets", "POST timer/start", "GET time?client=Curare%20%26%20Co"], "PTO"]);
+  check("starting sends the tickets first, then says which one, then reads", [JSON.parse(calls[1].body ?? "{}"), seen(), hobo.log?.timer?.ticket?.name], [{ client: "Curare & Co", vault: "Curare", path: "T/a.md" }, ["PUT tickets", "POST timer/start", "GET time?client=Curare%20%26%20Co"], "PTO"]);
   body = { ...body, timer: null };
   await hobo.stop("Did it");
   check("stopping sends the notes, then reads", [JSON.parse(calls[0].body ?? "{}"), seen(), hobo.log?.timer], [{ notes: "Did it" }, ["POST timer/stop", "GET time?client=Curare%20%26%20Co"], null]);
-  answer = { status: 400, json: { error: "Pick a default project" } };
-  check("a refused start is thrown, to be shown", await hobo.start(ticket("T/a.md")).then(() => "", (e: Error) => e.message), "Pick a default project");
-  answer = { status: 200, json: { clients: [{ name: "PMW", projects: ["Web"] }] } };
-  check("the clients to pick from", await hobo.clients(), [{ name: "PMW", projects: ["Web"] }]);
+  answer = { status: 400, json: { error: "HoboZoho doesn’t know that ticket yet" } };
+  check("a refused start is thrown, to be shown", await hobo.start(ticket("T/a.md")).then(() => "", (e: Error) => e.message), "HoboZoho doesn’t know that ticket yet");
+  answer = { status: 200, json: { clients: [{ name: "PMW" }, { other: 1 }] } };
+  check("the clients to pick from", await hobo.clients(), ["PMW"]);
   answer = null;
 
   hobo.reset();

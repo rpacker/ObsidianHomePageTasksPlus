@@ -1073,7 +1073,7 @@ export function dayNotes(data: ReviewData): string[] {
 		const sum = items.reduce((total, { entry }) => total + entry.minutes, 0);
 		lines.push(`- ${dayLabel(day)}: ${formatMinutes(sum)}`);
 		for (const { entry, toward } of items) {
-			const what = towardName(toward) || entry.project;
+			const what = towardName(toward) || entry.label || "No ticket";
 			const notes = oneLine(entry.notes);
 			lines.push(
 				`\t- ${escapeText(`${formatMinutes(entry.minutes)} · ${what}${notes ? `: ${notes}` : ""}`)}`,

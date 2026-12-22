@@ -112,7 +112,6 @@ export default class HomePagePlugin extends Plugin {
 				return {
 					address: this.settings.hobozohoAddress,
 					client: this.settings.hobozohoClients[vault] ?? "",
-					project: this.settings.hobozohoProjects[vault] ?? "",
 					vault,
 				};
 			},
@@ -279,7 +278,7 @@ export default class HomePagePlugin extends Plugin {
 		if (!timer) return;
 		setIcon(el.createSpan({ cls: "hptp-chip-icon" }), "square");
 		el.createSpan({ text: timerLabel(timer) });
-		el.setAttribute("aria-label", `Timer running: ${timer.client}, ${timer.project}. Click to stop.`);
+		el.setAttribute("aria-label", `Timer running for ${timer.client}. Click to stop.`);
 		el.setAttribute("data-tooltip-position", "top");
 	}
 

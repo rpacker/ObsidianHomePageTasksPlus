@@ -140,8 +140,6 @@ export interface HomePageSettings {
 	 * vault with none shows no time and never calls HoboZoho.
 	 */
 	hobozohoClients: Record<string, string>;
-	/** Project for a timer on a ticket with no time yet, by vault name. */
-	hobozohoProjects: Record<string, string>;
 	/**
 	 * Tags for work that belongs to no ticket, such as server upkeep. Without
 	 * the `#`. Any other tag that no ticket has is reported as unknown.
@@ -202,7 +200,6 @@ export const DEFAULT_SETTINGS: HomePageSettings = {
 
 	hobozohoAddress: DEFAULT_ADDRESS,
 	hobozohoClients: {},
-	hobozohoProjects: {},
 	timeGeneralTags: ["server", "meeting", "admin"],
 	showTimeLeft: false,
 };
@@ -259,12 +256,10 @@ export function keepOtherVaults(
 	stored: HomePageSettings,
 	vault: string,
 ): void {
-	for (const key of ["hobozohoClients", "hobozohoProjects"] as const) {
-		const mine = settings[key][vault];
-		settings[key] = { ...stored[key] };
-		if (mine === undefined) delete settings[key][vault];
-		else settings[key][vault] = mine;
-	}
+	const mine = settings.hobozohoClients[vault];
+	settings.hobozohoClients = { ...stored.hobozohoClients };
+	if (mine === undefined) delete settings.hobozohoClients[vault];
+	else settings.hobozohoClients[vault] = mine;
 }
 
 /**
@@ -326,7 +321,6 @@ export function mergeSettings(stored: unknown): HomePageSettings {
 
 	merged.hobozohoAddress = localAddress(data.hobozohoAddress);
 	merged.hobozohoClients = textMap(data.hobozohoClients);
-	merged.hobozohoProjects = textMap(data.hobozohoProjects);
 	// Before HoboZoho the list had another name.
 	const old = data as Record<string, unknown>;
 	const tags = data.timeGeneralTags ?? old.zohoGeneralTags;
@@ -334,7 +328,7 @@ export function mergeSettings(stored: unknown): HomePageSettings {
 		? generalTags(tags)
 		: [...DEFAULT_SETTINGS.timeGeneralTags];
 	const rest = merged as unknown as Record<string, unknown>;
-	for (const key of ["zohoEnabled", "zohoEnvPath", "zohoDataCenter", "zohoGeneralTags"]) {
+	for (const key of ["zohoEnabled", "zohoEnvPath", "zohoDataCenter", "zohoGeneralTags", "hobozohoProjects"]) {
 		delete rest[key];
 	}
 	if (typeof merged.zohoProject !== "string" || !merged.zohoProject.trim()) {
@@ -842,7 +836,6 @@ export class HomePageSettingTab extends PluginSettingTab {
 			});
 
 		let clientBox: DropdownComponent;
-		let projectBox: DropdownComponent;
 		new Setting(root)
 			.setName("Client")
 			.setDesc(`The HoboZoho client the "${vault}" vault is about. Each vault has its own.`)
@@ -850,44 +843,24 @@ export class HomePageSettingTab extends PluginSettingTab {
 				clientBox = d;
 				d.onChange(async (v) => {
 					settings.hobozohoClients[vault] = v;
-					delete settings.hobozohoProjects[vault];
 					await reread();
 					await fill();
 				});
 			});
-		new Setting(root)
-			.setName("Project for new timers")
-			.setDesc("Used the first time you start a timer on a ticket. After that, the ticket keeps the project it was last worked under.")
-			.addDropdown((d) => {
-				projectBox = d;
-				d.onChange(async (v) => {
-					settings.hobozohoProjects[vault] = v;
-					await this.save(false);
-				});
-			});
 
-		/** Put choices in a box, keeping the one that is set even if it is not offered. */
-		const options = (box: DropdownComponent, none: string, names: string[], value: string): void => {
-			box.selectEl.empty();
-			box.addOption("", none);
-			for (const name of new Set(value ? [...names, value] : names)) box.addOption(name, name);
-			box.setValue(value);
-		};
+		/** Offer the clients, keeping the one that is set even if it is not offered. */
 		const fill = async (): Promise<void> => {
-			let clients: { name: string; projects: string[] }[] = [];
+			let names: string[] = [];
 			try {
-				clients = await hobo.clients();
+				names = await hobo.clients();
 			} catch (err) {
 				status.setDesc(err instanceof Error ? err.message : String(err));
 			}
 			const client = settings.hobozohoClients[vault] ?? "";
-			options(clientBox, "Off", clients.map((c) => c.name), client);
-			options(
-				projectBox,
-				"The one used most",
-				clients.find((c) => c.name === client)?.projects ?? [],
-				settings.hobozohoProjects[vault] ?? "",
-			);
+			clientBox.selectEl.empty();
+			clientBox.addOption("", "Off");
+			for (const name of new Set(client ? [...names, client] : names)) clientBox.addOption(name, name);
+			clientBox.setValue(client);
 		};
 		void fill();
 

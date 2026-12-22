@@ -4,9 +4,8 @@
  * An entry counts toward the ticket it was logged against. One with no ticket
  * goes by its notes: `#pto` counts toward a ticket whose frontmatter says
  * `time_tag: pto`. A ticket's name with dashes (`#pto-time-off`) works without
- * that line, and so does a project named after the ticket. Work that belongs
- * to no ticket, such as server upkeep, has general tags of its own
- * (`#server`), listed in the settings.
+ * that line. Work that belongs to no ticket, such as server upkeep, has
+ * general tags of its own (`#server`), listed in the settings.
  *
  * HoboZoho reads `#tags` by the same rules (src/lib/tags.ts there), to name
  * the ticket on an invoice. Change `timeTag` and `noteTags` together.
@@ -21,7 +20,8 @@ export interface TimeEntry {
 	/** ISO day the time was logged against. */
 	date: string;
 	minutes: number;
-	project: string;
+	/** What Zoho called the work, on entries from before HoboZoho. Else empty. */
+	label: string;
 	notes: string;
 	/** The ticket picked for it, if one was. `path` is empty for a general tag. */
 	ticket: { path: string; tags: string[]; name: string } | null;
@@ -83,7 +83,7 @@ export interface TimeReport {
 	rows: { ticket: Ticket; time: TimeSpent }[];
 	/** General tags with any time at all: work that belongs to no ticket. */
 	general: { tag: string; time: TimeSpent }[];
-	/** Entries with no tag and no task that names a ticket. */
+	/** Entries with no tag and no label that names a ticket. */
 	untagged: TimeSpent;
 	/** Tags that are neither a ticket's nor general, most time this week first. */
 	unknown: { tag: string; time: TimeSpent }[];
@@ -104,10 +104,9 @@ const byTime = (a: { time: TimeSpent }, b: { time: TimeSpent }): number =>
  * Share the entries out between the tickets and the general tags.
  *
  * The ticket an entry was logged against decides. Without one, the tags in
- * the notes do. An entry with none that are known goes by its project's name,
- * so a project named after a ticket works too, and one with a general tag as
- * a word of its name ("Curare Meeting"). An entry with two known tags is
- * split evenly between them. `general` are the tags for work that belongs to
+ * the notes do. An older entry with none that are known goes by its Zoho label:
+ * one named after a ticket, or with a general tag as a word of it ("Curare
+ * Meeting"). An entry with two known tags is split evenly between them. `general` are the tags for work that belongs to
  * no ticket; a ticket's own tag wins over one of those. Any other tag is kept
  * apart, so a typo shows up instead of vanishing into "untagged".
  */
@@ -165,12 +164,12 @@ export function allotTime(
 		let named = picked(entry.ticket);
 		if (named.length === 0) named = known(tags);
 		if (named.length === 0) {
-			const project = timeTag(entry.project);
-			named = known([project]);
+			const label = timeTag(entry.label);
+			named = known([label]);
 			// "Curare Meeting" is a meeting: a general tag that is a whole
-			// word of the project's name stands for the project.
+			// word of the label stands for it.
 			if (named.length === 0) {
-				named = [...loose].filter((tag) => `-${project}-`.includes(`-${tag}-`));
+				named = [...loose].filter((tag) => `-${label}-`.includes(`-${tag}-`));
 			}
 		}
 		if (inWeek) log.push({ entry, toward: named });
